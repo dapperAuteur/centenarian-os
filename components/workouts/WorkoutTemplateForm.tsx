@@ -6,6 +6,19 @@ import Modal from '@/components/ui/Modal';
 import TemplateExerciseRow, { TemplateExercise } from './TemplateExerciseRow';
 import WorkoutPurposeSelect from './WorkoutPurposeSelect';
 import { offlineFetch } from '@/lib/offline/offline-fetch';
+import { useUnsavedChangesGuard } from '@/lib/hooks/useUnsavedChangesGuard';
+import DiscardChangesPrompt from '@/components/ui/DiscardChangesPrompt';
+
+const SAVE_FAILED = 'This template was not saved. Your entries are still here. Check your connection and try again.';
+
+/** Everything the user can change in this form. Key order matters: it is compared as JSON. */
+interface FormSnapshot {
+  form: { name: string; description: string; category_id: string; estimated_duration_min: string };
+  purpose: string[];
+  exercises: TemplateExercise[];
+}
+
+const BLANK_EXERCISE: TemplateExercise = { name: '', sets: null, reps: null, weight_lbs: null, duration_sec: null, rest_sec: 60, notes: '', is_bodyweight: false, is_timed: false, per_side: false };
 
 interface WorkoutCategory {
   id: string;
@@ -38,24 +51,34 @@ export default function WorkoutTemplateForm({ isOpen, onClose, onSaved, initial 
   const [equipment, setEquipment] = useState<{ id: string; name: string }[]>([]);
   const [workoutCategories, setWorkoutCategories] = useState<WorkoutCategory[]>([]);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const { confirming, markClean, requestClose, keepEditing, discard } = useUnsavedChangesGuard(onClose);
   const editingId = initial?.id;
 
   useEffect(() => {
     if (isOpen) {
-      if (initial) {
-        setForm({
-          name: initial.name,
-          description: initial.description ?? '',
-          category_id: initial.category_id ?? '',
-          estimated_duration_min: initial.estimated_duration_min != null ? String(initial.estimated_duration_min) : '',
-        });
-        setPurpose(initial.purpose ?? []);
-        setExercises(initial.workout_template_exercises?.map((ex) => ({ ...ex })) ?? []);
-      } else {
-        setForm({ name: '', description: '', category_id: '', estimated_duration_min: '' });
-        setPurpose([]);
-        setExercises([{ name: '', sets: null, reps: null, weight_lbs: null, duration_sec: null, rest_sec: 60, notes: '', is_bodyweight: false, is_timed: false, per_side: false }]);
-      }
+      const init: FormSnapshot = initial
+        ? {
+            form: {
+              name: initial.name,
+              description: initial.description ?? '',
+              category_id: initial.category_id ?? '',
+              estimated_duration_min: initial.estimated_duration_min != null ? String(initial.estimated_duration_min) : '',
+            },
+            purpose: initial.purpose ?? [],
+            exercises: initial.workout_template_exercises?.map((ex) => ({ ...ex })) ?? [],
+          }
+        : {
+            form: { name: '', description: '', category_id: '', estimated_duration_min: '' },
+            purpose: [],
+            exercises: [{ ...BLANK_EXERCISE }],
+          };
+      setForm(init.form);
+      setPurpose(init.purpose);
+      setExercises(init.exercises);
+      // Record the starting point, so closing can tell whether anything was entered.
+      markClean(init);
+      setSaveError(null);
       // Load equipment
       offlineFetch('/api/equipment?active=true').then(async (r) => {
         if (r.ok) {
@@ -71,15 +94,24 @@ export default function WorkoutTemplateForm({ isOpen, onClose, onSaved, initial 
         }
       }).catch(() => {});
     }
-  }, [isOpen, initial]);
+  }, [isOpen, initial, markClean]);
 
   const addExercise = () => {
-    setExercises((prev) => [...prev, { name: '', sets: null, reps: null, weight_lbs: null, duration_sec: null, rest_sec: 60, notes: '', is_bodyweight: false, is_timed: false, per_side: false }]);
+    setExercises((prev) => [...prev, { ...BLANK_EXERCISE }]);
+  };
+
+  // Cancel, the close button, Escape and a tap outside the modal all come here.
+  // With nothing entered the form closes; otherwise it asks before discarding.
+  const handleRequestClose = () => {
+    if (saving) return;
+    const current: FormSnapshot = { form, purpose, exercises };
+    requestClose(current);
   };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
+    setSaveError(null);
     try {
       const payload = {
         name: form.name,
@@ -98,14 +130,18 @@ export default function WorkoutTemplateForm({ isOpen, onClose, onSaved, initial 
       if (res.ok) {
         onSaved();
         onClose();
+      } else {
+        setSaveError(SAVE_FAILED);
       }
+    } catch {
+      setSaveError(SAVE_FAILED);
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={editingId ? 'Edit Template' : 'New Workout Template'} size="lg">
+    <Modal isOpen={isOpen} onClose={handleRequestClose} title={editingId ? 'Edit Template' : 'New Workout Template'} size="lg">
       <form onSubmit={handleSave} className="flex flex-col">
         {/* Scrollable content */}
         <div className="space-y-4 flex-1 px-1 pt-1">
@@ -183,16 +219,27 @@ export default function WorkoutTemplateForm({ isOpen, onClose, onSaved, initial 
         </div>
 
         {/* Sticky button bar */}
-        <div className="sticky bottom-0 bg-white border-t border-gray-100 px-1 pt-3 pb-3 flex gap-3 mt-2"
+        <div className="sticky bottom-0 bg-white border-t border-gray-100 px-1 pt-3 pb-3 mt-2"
           style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
-          <button type="button" onClick={onClose}
-            className="flex-1 border border-gray-200 rounded-xl py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition">
-            Cancel
-          </button>
-          <button type="submit" disabled={saving}
-            className="flex-1 bg-gray-900 text-white rounded-xl py-2 text-sm font-medium hover:bg-gray-800 transition disabled:opacity-50">
-            {saving ? 'Saving...' : editingId ? 'Update' : 'Create Template'}
-          </button>
+          {confirming ? (
+            <DiscardChangesPrompt subject={editingId ? 'your changes to this template' : 'this template'} onKeep={keepEditing} onDiscard={discard} />
+          ) : (
+            <>
+              {saveError && (
+                <p role="alert" className="text-sm text-red-700 mb-2">{saveError}</p>
+              )}
+              <div className="flex gap-3">
+                <button type="button" onClick={handleRequestClose}
+                  className="min-h-11 flex-1 border border-gray-200 rounded-xl py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition">
+                  Cancel
+                </button>
+                <button type="submit" disabled={saving}
+                  className="min-h-11 flex-1 bg-gray-900 text-white rounded-xl py-2 text-sm font-medium hover:bg-gray-800 transition disabled:opacity-50">
+                  {saving ? 'Saving...' : editingId ? 'Update' : 'Create Template'}
+                </button>
+              </div>
+            </>
+          )}
         </div>
       </form>
     </Modal>

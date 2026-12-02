@@ -29,6 +29,14 @@ export default function Modal({
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const hasInitializedRef = useRef(false);
 
+  // The Escape listener is attached once per open. It reads the newest onClose
+  // through this ref, so a parent that guards closing (unsaved changes) is asked
+  // with its current state, not the state from the render that opened the modal.
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
+
   // Size classes
   const sizeClasses = {
     sm: 'max-w-md',
@@ -73,13 +81,12 @@ export default function Modal({
 
     const handleEscape = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onClose();
+        onCloseRef.current();
       }
     };
 
     document.addEventListener('keydown', handleEscape);
     return () => document.removeEventListener('keydown', handleEscape);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
   // Handle body scroll and focus - only on mount/unmount
