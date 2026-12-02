@@ -7,8 +7,25 @@ import LogExerciseRow, { LogExercise } from './LogExerciseRow';
 import WorkoutPurposeSelect from './WorkoutPurposeSelect';
 import { offlineFetch } from '@/lib/offline/offline-fetch';
 import { todayLocal } from '@/lib/dates/local';
+import { useUnsavedChangesGuard } from '@/lib/hooks/useUnsavedChangesGuard';
+import DiscardChangesPrompt from '@/components/ui/DiscardChangesPrompt';
 
 const FEELING_LABELS = ['', 'Awful', 'Hard', 'OK', 'Good', 'Great'];
+
+const SAVE_FAILED = 'This workout was not saved. Your entries are still here. Check your connection and try again.';
+
+/** Everything the user can change in this form. Key order matters: it is compared as JSON. */
+interface FormSnapshot {
+  form: { name: string; date: string; duration_min: string; notes: string };
+  startedAt: string;
+  purpose: string[];
+  overallFeeling: number | null;
+  warmupNotes: string;
+  cooldownNotes: string;
+  exercises: LogExercise[];
+}
+
+const BLANK_EXERCISE: LogExercise = { name: '', sets_completed: null, reps_completed: null, weight_lbs: null, duration_sec: null, rest_sec: 60, is_bodyweight: false, is_timed: false, per_side: false };
 
 interface TemplateData {
   id: string;
@@ -83,45 +100,49 @@ export default function WorkoutLogForm({ isOpen, onClose, onSaved, template, exi
   const [exercises, setExercises] = useState<LogExercise[]>([]);
   const [equipment, setEquipment] = useState<{ id: string; name: string }[]>([]);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const { confirming, markClean, requestClose, keepEditing, discard } = useUnsavedChangesGuard(onClose);
 
   const isEdit = !!existingLog;
 
   useEffect(() => {
     if (!isOpen) return;
 
+    let init: FormSnapshot;
     if (existingLog) {
       // Edit existing log
-      setForm({
-        name: existingLog.name,
-        date: existingLog.date,
-        duration_min: existingLog.duration_min != null ? String(existingLog.duration_min) : '',
-        notes: existingLog.notes ?? '',
-      });
-      // Extract HH:MM from started_at timestamp if present
-      const existingTime = existingLog.started_at
-        ? new Date(existingLog.started_at).toTimeString().slice(0, 5)
-        : '';
-      setStartedAt(existingTime);
-      setPurpose(existingLog.purpose ?? []);
-      setOverallFeeling(existingLog.overall_feeling ?? null);
-      setWarmupNotes(existingLog.warmup_notes ?? '');
-      setCooldownNotes(existingLog.cooldown_notes ?? '');
-      setExercises(existingLog.workout_log_exercises?.map((ex) => ({ ...ex })) ?? []);
+      init = {
+        form: {
+          name: existingLog.name,
+          date: existingLog.date,
+          duration_min: existingLog.duration_min != null ? String(existingLog.duration_min) : '',
+          notes: existingLog.notes ?? '',
+        },
+        // Extract HH:MM from started_at timestamp if present
+        startedAt: existingLog.started_at
+          ? new Date(existingLog.started_at).toTimeString().slice(0, 5)
+          : '',
+        purpose: existingLog.purpose ?? [],
+        overallFeeling: existingLog.overall_feeling ?? null,
+        warmupNotes: existingLog.warmup_notes ?? '',
+        cooldownNotes: existingLog.cooldown_notes ?? '',
+        exercises: existingLog.workout_log_exercises?.map((ex) => ({ ...ex })) ?? [],
+      };
     } else if (template) {
       // New log from template
-      setForm({
-        name: template.name,
-        date: todayLocal(),
-        duration_min: template.estimated_duration_min ? String(template.estimated_duration_min) : '',
-        notes: '',
-      });
-      setStartedAt('');
-      setPurpose(template.purpose ?? []);
-      setOverallFeeling(null);
-      setWarmupNotes('');
-      setCooldownNotes('');
-      setExercises(
-        (template.workout_template_exercises ?? []).map((ex) => ({
+      init = {
+        form: {
+          name: template.name,
+          date: todayLocal(),
+          duration_min: template.estimated_duration_min ? String(template.estimated_duration_min) : '',
+          notes: '',
+        },
+        startedAt: '',
+        purpose: template.purpose ?? [],
+        overallFeeling: null,
+        warmupNotes: '',
+        cooldownNotes: '',
+        exercises: (template.workout_template_exercises ?? []).map((ex) => ({
           name: ex.name,
           exercise_id: ex.exercise_id,
           sets_completed: ex.sets ?? null,
@@ -148,17 +169,30 @@ export default function WorkoutLogForm({ isOpen, onClose, onSaved, template, exi
           is_timed: ex.is_timed,
           per_side: ex.per_side,
         })),
-      );
+      };
     } else {
       // Quick log
-      setForm({ name: '', date: todayLocal(), duration_min: '', notes: '' });
-      setStartedAt('');
-      setPurpose([]);
-      setOverallFeeling(null);
-      setWarmupNotes('');
-      setCooldownNotes('');
-      setExercises([{ name: '', sets_completed: null, reps_completed: null, weight_lbs: null, duration_sec: null, rest_sec: 60, is_bodyweight: false, is_timed: false, per_side: false }]);
+      init = {
+        form: { name: '', date: todayLocal(), duration_min: '', notes: '' },
+        startedAt: '',
+        purpose: [],
+        overallFeeling: null,
+        warmupNotes: '',
+        cooldownNotes: '',
+        exercises: [{ ...BLANK_EXERCISE }],
+      };
     }
+
+    setForm(init.form);
+    setStartedAt(init.startedAt);
+    setPurpose(init.purpose);
+    setOverallFeeling(init.overallFeeling);
+    setWarmupNotes(init.warmupNotes);
+    setCooldownNotes(init.cooldownNotes);
+    setExercises(init.exercises);
+    // Record the starting point, so closing can tell whether anything was entered.
+    markClean(init);
+    setSaveError(null);
 
     offlineFetch('/api/equipment?active=true').then(async (r) => {
       if (r.ok) {
@@ -166,15 +200,24 @@ export default function WorkoutLogForm({ isOpen, onClose, onSaved, template, exi
         setEquipment((data ?? []).map((e: { id: string; name: string }) => ({ id: e.id, name: e.name })));
       }
     }).catch(() => {});
-  }, [isOpen, template, existingLog]);
+  }, [isOpen, template, existingLog, markClean]);
 
   const addExercise = () => {
-    setExercises((prev) => [...prev, { name: '', sets_completed: null, reps_completed: null, weight_lbs: null, duration_sec: null, rest_sec: 60, is_bodyweight: false, is_timed: false, per_side: false }]);
+    setExercises((prev) => [...prev, { ...BLANK_EXERCISE }]);
+  };
+
+  // Cancel, the close button, Escape and a tap outside the modal all come here.
+  // With nothing entered the form closes; otherwise it asks before discarding.
+  const handleRequestClose = () => {
+    if (saving) return;
+    const current: FormSnapshot = { form, startedAt, purpose, overallFeeling, warmupNotes, cooldownNotes, exercises };
+    requestClose(current);
   };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
+    setSaveError(null);
     try {
       // Combine date + time into ISO timestamp for started_at, including local timezone offset
       // so Supabase stores the correct UTC value instead of treating local time as UTC.
@@ -211,7 +254,11 @@ export default function WorkoutLogForm({ isOpen, onClose, onSaved, template, exi
         if (onWorkoutLogged && data?.id) {
           onWorkoutLogged(data.id);
         }
+      } else {
+        setSaveError(SAVE_FAILED);
       }
+    } catch {
+      setSaveError(SAVE_FAILED);
     } finally {
       setSaving(false);
     }
@@ -220,7 +267,7 @@ export default function WorkoutLogForm({ isOpen, onClose, onSaved, template, exi
   const modalTitle = title ?? (isEdit ? `Edit: ${existingLog!.name}` : template ? `Log: ${template.name}` : 'Log Workout');
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={modalTitle} size="lg">
+    <Modal isOpen={isOpen} onClose={handleRequestClose} title={modalTitle} size="lg">
       <form onSubmit={handleSave} className="flex flex-col">
         {/* Scrollable content */}
         <div className="space-y-4 flex-1 px-1 pt-1">
@@ -334,16 +381,27 @@ export default function WorkoutLogForm({ isOpen, onClose, onSaved, template, exi
         </div>
 
         {/* Sticky button bar */}
-        <div className="sticky bottom-0 bg-white border-t border-gray-100 px-1 pt-3 pb-3 flex gap-3 mt-2"
+        <div className="sticky bottom-0 bg-white border-t border-gray-100 px-1 pt-3 pb-3 mt-2"
           style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
-          <button type="button" onClick={onClose}
-            className="flex-1 border border-gray-200 rounded-xl py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition">
-            Cancel
-          </button>
-          <button type="submit" disabled={saving}
-            className="flex-1 bg-lime-600 text-white rounded-xl py-2 text-sm font-medium hover:bg-lime-700 transition disabled:opacity-50">
-            {saving ? 'Saving...' : isEdit ? 'Update' : 'Save Workout'}
-          </button>
+          {confirming ? (
+            <DiscardChangesPrompt subject={isEdit ? 'your changes to this workout' : 'this workout'} onKeep={keepEditing} onDiscard={discard} />
+          ) : (
+            <>
+              {saveError && (
+                <p role="alert" className="text-sm text-red-700 mb-2">{saveError}</p>
+              )}
+              <div className="flex gap-3">
+                <button type="button" onClick={handleRequestClose}
+                  className="min-h-11 flex-1 border border-gray-200 rounded-xl py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition">
+                  Cancel
+                </button>
+                <button type="submit" disabled={saving}
+                  className="min-h-11 flex-1 bg-lime-600 text-white rounded-xl py-2 text-sm font-medium hover:bg-lime-700 transition disabled:opacity-50">
+                  {saving ? 'Saving...' : isEdit ? 'Update' : 'Save Workout'}
+                </button>
+              </div>
+            </>
+          )}
         </div>
       </form>
     </Modal>
