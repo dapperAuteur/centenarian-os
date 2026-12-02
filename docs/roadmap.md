@@ -3,7 +3,7 @@ app: centenarianos
 name: CentenarianOS
 stage: live
 url: https://www.centenarianos.com
-updated: 2026-11-01
+updated: 2026-12-02
 ---
 
 ## Live now
@@ -19,6 +19,7 @@ updated: 2026-11-01
 - Decomposition into one job per app (plan 49): Work.WitUS separation is partly done (plan 55)
 - Media to Stream.WitUS (plan 49, Stage 1): export in 500-row parts for Stream's import limit, no likes or shares on media, export link on the Data Hub (branch feat/media-retire-to-stream); then a production export and import hand check (witus task 146)
 - RideWitUS endpoints and events (plan 70, wave 1): tracked contract at docs/integrations/ridewitus-contract.md with shared signing test vectors; the calendar activity feed now goes through the outbox (retried when RideWitUS is down) and RideWitUS Sync now can re-send calendar events
+- Workout programs and per-set logging (plans 71 to 73): exercise library widened to about 180 system exercises with search by other names, and 30 more gym equipment items (migration 234, branch `feat/exercise-library-gym-set`); the log and template forms ask before discarding unsaved entries (branch `fix/workout-forms-unsaved-guard`). Still to build: picking system exercises straight from the workout forms, per-set logging with last time and a suggested next weight, history graphs, multi-week programs, sharing logs with a trainer
 
 ## Next
 - Confirm the Work.WitUS database separation and update the database section of this repo's docs
