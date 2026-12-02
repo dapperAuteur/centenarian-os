@@ -954,7 +954,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
   {
     role: 'all',
     title: 'How to use the Exercise Library',
-    content: `The Exercise Library (/dashboard/exercises) is your personal catalog of exercises. Each exercise has a name, category, instructions, form cues, muscle groups, default sets/reps/weight, and optional media (video URL, image, audio). Use the ExercisePicker in workout forms to quickly select exercises. Categories are auto-seeded with 10 defaults (Push, Pull, Legs, Core, Cardio, etc.) and can be customized.`,
+    content: `The Exercise Library (/dashboard/exercises) is your personal catalog of exercises. Each exercise has a name, category, instructions, form cues, muscle groups, default sets/reps/weight, and optional media (video URL, image, audio). Use the ExercisePicker in workout forms to quickly select exercises. Categories are auto-seeded with 10 defaults (Push, Pull, Legs, Core, Cardio, etc.) and can be customized. The System Library tab holds about 180 ready-made exercises (bodyweight, free-weight, cable and machine) that you can copy into your own library. Its search matches other common names as well as the listed one, so "DB RDL" finds Dumbbell Romanian Deadlift and "pull up" finds Pull-Up.`,
   },
   {
     role: 'all',
