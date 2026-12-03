@@ -123,6 +123,11 @@ test('a workout logged as one line counts as last time, as equal sets', () => {
   assert.equal(setsFromSummary({ sets_completed: null, reps_completed: 8, weight_lbs: 50 }).length, 1);
 });
 
+test('a timed set counts as last time', () => {
+  const priors = [prior({ log_id: 'hold', name: 'Plank', exercise_id: null, sets: [{ kind: 'working', set_number: 1, weight: null, weight_unit: 'lb', reps: null, duration_sec: 45 }] })];
+  assert.equal(findLastSession({ name: 'Plank', exercise_id: null }, priors)?.log_id, 'hold');
+});
+
 test('two workouts on one date: the later start wins', () => {
   const priors = [
     prior({ log_id: 'am', started_at: '2026-11-20T08:00:00Z', sets: [set(1, 80, 10)] }),

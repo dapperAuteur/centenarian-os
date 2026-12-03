@@ -219,7 +219,7 @@ async function loadPriors(
     // Fails before migration 235: every workout then reads as logged in one line.
     const { data } = await db
       .from('workout_log_sets')
-      .select('log_exercise_id, kind, set_number, weight, weight_unit, reps, rpe, extra_reps')
+      .select('log_exercise_id, kind, set_number, weight, weight_unit, reps, rpe, extra_reps, duration_sec')
       .in('log_exercise_id', group);
     for (const set of (data ?? []) as (LoggedSet & { log_exercise_id: string })[]) {
       const list = setsByExercise.get(set.log_exercise_id) ?? [];
@@ -231,6 +231,7 @@ async function loadPriors(
         reps: set.reps,
         rpe: set.rpe == null ? null : Number(set.rpe),
         extra_reps: set.extra_reps ?? null,
+        duration_sec: set.duration_sec ?? null,
       });
       setsByExercise.set(set.log_exercise_id, list);
     }

@@ -166,6 +166,8 @@ export interface LoggedSet extends PerformedSet {
   weight_unit: WeightUnit;
   rpe?: number | null;
   extra_reps?: number | null;
+  /** Timed sets (holds, carries) record seconds, not reps. */
+  duration_sec?: number | null;
 }
 
 /** A logged exercise from an earlier workout that might be "last time". */
@@ -227,7 +229,7 @@ export function findLastSession(
   let best: { prior: PriorExercise; sets: LoggedSet[]; fromSummary: boolean } | null = null;
   for (const prior of priors) {
     if (!sameExercise(exercise, prior)) continue;
-    const logged = prior.sets.filter((s) => s.kind === 'working' && s.reps != null);
+    const logged = prior.sets.filter((s) => s.kind === 'working' && (s.reps != null || s.duration_sec != null));
     const sets = logged.length > 0 ? prior.sets : setsFromSummary(prior);
     if (sets.length === 0) continue;
     const newer =
