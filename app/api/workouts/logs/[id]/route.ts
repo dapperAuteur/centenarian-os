@@ -25,22 +25,34 @@ export async function GET(
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const db = getDb();
-  const { data, error } = await db
+  const read = (exerciseColumns: string) => db
     .from('workout_logs')
-    .select('*, workout_log_exercises(*, exercises(video_url, media_url))')
+    .select(`*, workout_log_exercises(${exerciseColumns})`)
     .eq('id', id)
     .eq('user_id', user.id)
     .maybeSingle();
+
+  // Each exercise comes with its per-set rows. Before migration 235 that table
+  // does not exist and the read fails, so it is read again without them.
+  const BASE = '*, exercises(video_url, media_url)';
+  let perSet = true;
+  let { data, error } = await read(`${BASE}, workout_log_sets(*)`);
+  if (error) {
+    perSet = false;
+    ({ data, error } = await read(BASE));
+  }
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   if (!data) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
   // Sort exercises by sort_order
-  if (data.workout_log_exercises) {
-    data.workout_log_exercises.sort((a: { sort_order: number }, b: { sort_order: number }) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+  const workout = data as unknown as { workout_log_exercises?: { sort_order: number }[] };
+  if (workout.workout_log_exercises) {
+    workout.workout_log_exercises.sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
   }
 
-  return NextResponse.json({ workout: data });
+  // per_set: whether this workout can be opened on the set-by-set screen.
+  return NextResponse.json({ workout, per_set: perSet });
 }
 
 export async function PATCH(
