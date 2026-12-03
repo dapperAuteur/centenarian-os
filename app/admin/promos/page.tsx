@@ -171,7 +171,7 @@ export default function AdminPromosPage() {
 
       {/* Create modal */}
       <Modal isOpen={showCreate} onClose={() => setShowCreate(false)} title="New Promo Campaign">
-        <div className="dark-input space-y-4">
+        <div className="dark-input space-y-4 p-4 sm:p-6">
           <div>
             <label htmlFor="promo-name" className="block text-sm font-medium text-gray-300 mb-1">Campaign Name</label>
             <input id="promo-name" type="text" value={formName} onChange={(e) => setFormName(e.target.value)} placeholder="Spring Lifetime Sale" className="w-full bg-gray-800 border border-gray-700 rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:border-fuchsia-500" />
