@@ -178,3 +178,56 @@ test('weekly totals cover every week, with zeros where nothing was done', () => 
     { week_start: '2026-11-30', workouts: 2, working_sets: 9, volume: 2200 },
   ]);
 });
+
+// ── Any date range ──────────────────────────────────────────────────────────────
+
+import { bucketFor, bucketStarts, monthStart, periodTotals, sessionTotals, MAX_WEEKLY_SPAN } from '../../lib/workouts/session-shape.ts';
+
+test('a range up to 26 weeks goes week by week, a longer one month by month', () => {
+  assert.equal(MAX_WEEKLY_SPAN, 26);
+  assert.equal(bucketFor('2026-06-08', '2026-12-02'), 'week'); // 26 weeks
+  assert.equal(bucketFor('2026-06-01', '2026-12-02'), 'month'); // 27 weeks
+  assert.equal(bucketFor('2026-12-02', '2026-12-02'), 'week');
+});
+
+test('month starts cross the year, and a week list runs Monday to Monday', () => {
+  assert.equal(monthStart('2026-12-31'), '2026-12-01');
+  assert.deepEqual(bucketStarts('2025-11-15', '2026-02-03', 'month'), ['2025-11-01', '2025-12-01', '2026-01-01', '2026-02-01']);
+  assert.deepEqual(bucketStarts('2026-11-18', '2026-12-02', 'week'), ['2026-11-16', '2026-11-23', '2026-11-30']);
+});
+
+test('period totals keep empty periods and leave out points outside the range', () => {
+  const { bucket, periods } = periodTotals([
+    { date: '2026-01-05', log_id: 'a', working_sets: 3, volume: 100 },
+    { date: '2026-01-20', log_id: 'b', working_sets: 2, volume: 50.6 },
+    { date: '2026-03-02', log_id: 'c', working_sets: 4, volume: 10 },
+    { date: '2026-03-02', log_id: 'c', working_sets: 1, volume: 0 },
+    { date: '2025-12-31', log_id: 'too-early', working_sets: 9, volume: 999 },
+    { date: '2026-08-01', log_id: 'too-late', working_sets: 9, volume: 999 },
+  ], '2026-01-01', '2026-07-31');
+  assert.equal(bucket, 'month');
+  assert.equal(periods.length, 7);
+  assert.deepEqual(periods.slice(0, 3), [
+    { start: '2026-01-01', workouts: 2, working_sets: 5, volume: 151 },
+    { start: '2026-02-01', workouts: 0, working_sets: 0, volume: 0 },
+    { start: '2026-03-01', workouts: 1, working_sets: 5, volume: 10 },
+  ]);
+});
+
+test('session totals sum each workout and keep a workout with no numbers', () => {
+  const totals = sessionTotals(
+    [
+      { id: 'late', date: '2026-11-20', name: 'Upper', started_at: '2026-11-20T18:00:00Z', duration_min: 55, overall_feeling: 4 },
+      { id: 'early', date: '2026-11-20', name: 'Upper', started_at: '2026-11-20T08:00:00Z' },
+      { id: 'first', date: '2026-11-13', name: 'Upper' },
+    ],
+    [
+      { log_id: 'late', working_sets: 3, total_reps: 30, volume: 1000.4 },
+      { log_id: 'late', working_sets: 2, total_reps: 20, volume: 500 },
+      { log_id: 'first', working_sets: 1, total_reps: 8, volume: 80 },
+    ],
+  );
+  assert.deepEqual(totals.map((t) => t.log_id), ['first', 'early', 'late']);
+  assert.deepEqual(totals[2], { log_id: 'late', date: '2026-11-20', name: 'Upper', duration_min: 55, overall_feeling: 4, working_sets: 5, total_reps: 50, volume: 1500, exercises: 2 });
+  assert.equal(totals[1].working_sets, 0);
+});

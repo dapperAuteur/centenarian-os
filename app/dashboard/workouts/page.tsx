@@ -3,7 +3,7 @@
 // app/dashboard/workouts/page.tsx
 // Workout templates + log history — refactored to use extracted form components
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -19,6 +19,10 @@ import { useTrackPageView } from '@/lib/hooks/useTrackPageView';
 import WorkoutFeedbackModal from '@/components/workouts/WorkoutFeedbackModal';
 import { offlineFetch } from '@/lib/offline/offline-fetch';
 import { todayLocal } from '@/lib/dates/local';
+import PeriodFilter, { resolvePeriod, type PeriodChoice } from '@/components/workouts/history/PeriodFilter';
+
+/** Workouts read per page on the History tab. */
+const HISTORY_PAGE = 50;
 
 interface Exercise {
   id?: string;
@@ -139,21 +143,74 @@ export default function WorkoutsPage() {
   const [starting, setStarting] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
 
+  // History tab window: all time by default, newest first, a page at a time.
+  const [today] = useState(() => todayLocal());
+  const [historyPeriod, setHistoryPeriod] = useState<PeriodChoice>({ preset: 'all', from: '', to: '' });
+  const historyRange = resolvePeriod(historyPeriod, today);
+  const [hasMoreLogs, setHasMoreLogs] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  const logsUrl = useCallback((offset: number) => {
+    const params = new URLSearchParams({ limit: String(HISTORY_PAGE), offset: String(offset) });
+    if (historyRange.from) params.set('from', historyRange.from);
+    if (historyPeriod.preset !== 'all') params.set('to', historyRange.to);
+    return `/api/workouts/logs?${params.toString()}`;
+  }, [historyRange.from, historyRange.to, historyPeriod.preset]);
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
       const [tmplRes, logsRes] = await Promise.all([
         offlineFetch('/api/workouts'),
-        offlineFetch('/api/workouts/logs?limit=20'),
+        offlineFetch(logsUrl(0)),
       ]);
       if (tmplRes.ok) setTemplates(await tmplRes.json());
-      if (logsRes.ok) setLogs(await logsRes.json());
+      if (logsRes.ok) {
+        const page = await logsRes.json();
+        setLogs(page);
+        setHasMoreLogs(Array.isArray(page) && page.length === HISTORY_PAGE);
+      }
     } finally {
       setLoading(false);
     }
+  // The window is applied by reloadLogs; this first load uses the default.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  // A new window reloads the list from its first page.
+  const reloadLogs = useCallback(async () => {
+    if (historyRange.error) return;
+    const res = await offlineFetch(logsUrl(0));
+    if (res.ok) {
+      const page = await res.json();
+      setLogs(page);
+      setHasMoreLogs(Array.isArray(page) && page.length === HISTORY_PAGE);
+    }
+  }, [logsUrl, historyRange.error]);
+  const firstWindow = useRef(true);
+  useEffect(() => {
+    if (firstWindow.current) {
+      firstWindow.current = false;
+      return;
+    }
+    reloadLogs();
+  }, [reloadLogs]);
+
+  const loadMoreLogs = async () => {
+    setLoadingMore(true);
+    try {
+      const res = await offlineFetch(logsUrl(logs.length));
+      if (res.ok) {
+        const page = await res.json();
+        setLogs((prev) => [...prev, ...page]);
+        setHasMoreLogs(Array.isArray(page) && page.length === HISTORY_PAGE);
+      }
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   const handleDelete = async (id: string) => {
     if (!confirm('Delete this workout template?')) return;
@@ -513,10 +570,15 @@ export default function WorkoutsPage() {
       {/* History tab */}
       {tab === 'history' && (
         <div className="space-y-3">
+          <div className="sm:max-w-sm">
+            <PeriodFilter value={historyPeriod} onChange={setHistoryPeriod} today={today} error={historyRange.error} />
+          </div>
           {logs.length === 0 && (
             <div className="text-center py-12">
-              <Clock className="w-10 h-10 text-gray-300 mx-auto mb-3" />
-              <p className="text-sm text-gray-500">No workouts logged yet.</p>
+              <Clock className="w-10 h-10 text-gray-300 mx-auto mb-3" aria-hidden="true" />
+              <p className="text-sm text-gray-600">
+                {historyPeriod.preset === 'all' ? 'No workouts logged yet.' : 'No workouts in this period. Choose a longer one.'}
+              </p>
             </div>
           )}
           {logs.map((log) => (
@@ -592,6 +654,16 @@ export default function WorkoutsPage() {
               )}
             </div>
           ))}
+          {hasMoreLogs && (
+            <button
+              type="button"
+              onClick={loadMoreLogs}
+              disabled={loadingMore}
+              className="w-full min-h-11 rounded-xl border border-gray-300 bg-white text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-60"
+            >
+              {loadingMore ? 'Loading...' : 'Show more workouts'}
+            </button>
+          )}
         </div>
       )}
 

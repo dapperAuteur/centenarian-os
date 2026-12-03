@@ -344,3 +344,132 @@ export function weeklyTotals(
     return { week_start: t.week_start, workouts: t.logs.size, working_sets: t.working_sets, volume: Math.round(t.volume) };
   });
 }
+
+// ── Any date range: weeks or months ─────────────────────────────────────────────
+
+/** Longest range, in weeks, still shown week by week; longer ranges go by month. */
+export const MAX_WEEKLY_SPAN = 26;
+
+export type PeriodBucket = 'week' | 'month';
+
+export interface PeriodTotal {
+  /** The Monday of the week, or the first of the month (YYYY-MM-DD). */
+  start: string;
+  workouts: number;
+  working_sets: number;
+  volume: number;
+}
+
+const DAY_MS = 86_400_000;
+const toTime = (date: string) => Date.parse(`${date.slice(0, 10)}T00:00:00Z`);
+const toDate = (time: number) => new Date(time).toISOString().slice(0, 10);
+
+/** The first of the month a YYYY-MM-DD date falls in. */
+export function monthStart(date: string): string {
+  return `${date.slice(0, 7)}-01`;
+}
+
+/** Week by week up to MAX_WEEKLY_SPAN weeks, otherwise month by month. */
+export function bucketFor(from: string, to: string): PeriodBucket {
+  const weeks = Math.floor((toTime(weekStart(to)) - toTime(weekStart(from))) / (7 * DAY_MS)) + 1;
+  return weeks <= MAX_WEEKLY_SPAN ? 'week' : 'month';
+}
+
+/** Every bucket start from `from`'s bucket to `to`'s bucket, oldest first. */
+export function bucketStarts(from: string, to: string, bucket: PeriodBucket): string[] {
+  const starts: string[] = [];
+  if (bucket === 'week') {
+    for (let t = toTime(weekStart(from)); t <= toTime(weekStart(to)); t += 7 * DAY_MS) starts.push(toDate(t));
+    return starts;
+  }
+  let [y, m] = from.slice(0, 7).split('-').map(Number);
+  const [endY, endM] = to.slice(0, 7).split('-').map(Number);
+  while (y < endY || (y === endY && m <= endM)) {
+    starts.push(`${y}-${String(m).padStart(2, '0')}-01`);
+    m += 1;
+    if (m > 12) {
+      m = 1;
+      y += 1;
+    }
+  }
+  return starts;
+}
+
+/**
+ * Totals for each week or month from `from` to `to` (inclusive), oldest first.
+ * Periods with no workout are kept with zeros, so a gap shows. Points outside
+ * the range are left out.
+ */
+export function periodTotals(
+  points: readonly { date: string; log_id: string; working_sets: number; volume: number }[],
+  from: string,
+  to: string,
+): { bucket: PeriodBucket; periods: PeriodTotal[] } {
+  const bucket = bucketFor(from, to);
+  const keyOf = bucket === 'week' ? weekStart : monthStart;
+  const totals = new Map(
+    bucketStarts(from, to, bucket).map((s) => [s, { start: s, workouts: 0, working_sets: 0, volume: 0, logs: new Set<string>() }]),
+  );
+  for (const point of points) {
+    if (point.date < from || point.date > to) continue;
+    const total = totals.get(keyOf(point.date));
+    if (!total) continue;
+    total.logs.add(point.log_id);
+    total.working_sets += point.working_sets;
+    total.volume += point.volume;
+  }
+  return {
+    bucket,
+    periods: [...totals.values()].map(({ logs, ...t }) => ({ ...t, workouts: logs.size, volume: Math.round(t.volume) })),
+  };
+}
+
+// ── One workout's sessions over time ─────────────────────────────────────────────
+
+export interface SessionTotal {
+  log_id: string;
+  date: string;
+  name: string;
+  duration_min: number | null;
+  overall_feeling: number | null;
+  working_sets: number;
+  total_reps: number;
+  volume: number;
+  exercises: number;
+}
+
+/**
+ * One row per workout session: the sums of its exercises' points, oldest
+ * first. A session with no recorded sets still appears, with zeros, so a
+ * workout logged without numbers is not lost from the list.
+ */
+export function sessionTotals(
+  logs: readonly { id: string; date: string; name: string; started_at?: string | null; duration_min?: number | null; overall_feeling?: number | null }[],
+  points: readonly { log_id: string; working_sets: number; total_reps: number; volume: number }[],
+): SessionTotal[] {
+  const byLog = new Map<string, { working_sets: number; total_reps: number; volume: number; exercises: number }>();
+  for (const p of points) {
+    const t = byLog.get(p.log_id) ?? { working_sets: 0, total_reps: 0, volume: 0, exercises: 0 };
+    t.working_sets += p.working_sets;
+    t.total_reps += p.total_reps;
+    t.volume += p.volume;
+    t.exercises += 1;
+    byLog.set(p.log_id, t);
+  }
+  return [...logs]
+    .sort((a, b) => (a.date === b.date ? (a.started_at ?? '').localeCompare(b.started_at ?? '') : a.date.localeCompare(b.date)))
+    .map((log) => {
+      const t = byLog.get(log.id) ?? { working_sets: 0, total_reps: 0, volume: 0, exercises: 0 };
+      return {
+        log_id: log.id,
+        date: log.date,
+        name: log.name,
+        duration_min: log.duration_min ?? null,
+        overall_feeling: log.overall_feeling ?? null,
+        working_sets: t.working_sets,
+        total_reps: t.total_reps,
+        volume: Math.round(t.volume),
+        exercises: t.exercises,
+      };
+    });
+}
