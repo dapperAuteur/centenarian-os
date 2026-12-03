@@ -36,8 +36,6 @@ export const NOT_READY_MESSAGE =
   'Per-set logging is not switched on yet: its database update (migration 235) has not been applied. You can still log this workout with Quick Log.';
 
 const ID_CHUNK = 100;
-/** How many of the most recent workouts "last time" looks back through. */
-const LAST_TIME_LOOKBACK = 200;
 /** Most workouts a history graph reads. */
 const HISTORY_LOG_LIMIT = 1000;
 
@@ -214,8 +212,13 @@ async function loadPriors(
     }
   }
 
+  return attachSets(db, [...found.values()].map((row) => ({ row, log: byLog.get(row.log_id as string)! })));
+}
+
+/** Each logged exercise with its sets, as the history and "last time" rules read them. */
+async function attachSets(db: SupabaseClient, items: { row: Row; log: LogRef }[]): Promise<PriorExercise[]> {
   const setsByExercise = new Map<string, LoggedSet[]>();
-  for (const group of chunks([...found.keys()], ID_CHUNK)) {
+  for (const group of chunks(items.map((i) => i.row.id as string), ID_CHUNK)) {
     // Fails before migration 235: every workout then reads as logged in one line.
     const { data } = await db
       .from('workout_log_sets')
@@ -237,8 +240,7 @@ async function loadPriors(
     }
   }
 
-  return [...found.values()].map((row) => {
-    const log = byLog.get(row.log_id as string)!;
+  return items.map(({ row, log }) => {
     return {
       log_exercise_id: row.id as string,
       log_id: log.id,
@@ -253,6 +255,45 @@ async function loadPriors(
       sets: setsByExercise.get(row.id as string) ?? [],
     };
   });
+}
+
+/** `name` as an exact, case-insensitive ILIKE pattern: % and _ match only themselves. */
+const exactILike = (name: string) => name.replace(/[\\%_]/g, (c) => `\\${c}`);
+
+/**
+ * Every logged exercise of this user that is the given library exercise or has
+ * one of the given names (any case), with its sets. Read straight from the
+ * exercises with their workout joined, so no count of recent workouts limits
+ * how far back it reaches.
+ */
+async function loadMatchingPriors(
+  db: SupabaseClient,
+  userId: string,
+  match: { exerciseIds: readonly string[]; names: readonly string[] },
+  options: { onOrBefore?: string; excludeLogId?: string } = {},
+): Promise<PriorExercise[]> {
+  const base = () => {
+    let query = db
+      .from('workout_log_exercises')
+      .select(`${EXERCISE_COLUMNS}, workout_logs!inner(id, name, date, started_at, user_id)`)
+      .eq('workout_logs.user_id', userId);
+    if (options.onOrBefore) query = query.lte('workout_logs.date', options.onOrBefore);
+    if (options.excludeLogId) query = query.neq('log_id', options.excludeLogId);
+    return query;
+  };
+  const queries = [];
+  for (const group of chunks([...new Set(match.exerciseIds)], ID_CHUNK)) queries.push(base().in('exercise_id', group));
+  const names = [...new Map(match.names.map((n) => [n.trim().toLowerCase(), n.trim()])).values()].filter(Boolean);
+  for (const name of names) queries.push(base().ilike('name', exactILike(name)));
+
+  const found = new Map<string, { row: Row; log: LogRef }>();
+  for (const { data } of await Promise.all(queries)) {
+    for (const row of (data ?? []) as Row[]) {
+      const log = row.workout_logs as LogRef | null;
+      if (log) found.set(row.id as string, { row, log });
+    }
+  }
+  return attachSets(db, [...found.values()]);
 }
 
 // ── The session view ────────────────────────────────────────────────────────────
@@ -319,20 +360,14 @@ export async function loadSession(db: SupabaseClient, userId: string, logId: str
   // exercise has a match or the lookback runs out.
   const exerciseIds = [...new Set(rows.map((r) => r.exercise_id).filter(isUuid))];
   const names = [...new Set(rows.map((r) => String(r.name ?? '')).filter(Boolean))];
-  const earlier = await loadLogRefs(db, userId, {
+  const priors = await loadMatchingPriors(db, userId, { exerciseIds, names }, {
     onOrBefore: (log as Row).date as string,
-    excludeId: logId,
-    limit: LAST_TIME_LOOKBACK,
+    excludeLogId: logId,
   });
   const lastByRow = new Map<string, LastSession>();
-  for (const group of chunks(earlier, ID_CHUNK)) {
-    const priors = await loadPriors(db, group, { exerciseIds, names });
-    for (const row of rows) {
-      if (lastByRow.has(row.id as string)) continue;
-      const last = findLastSession({ name: String(row.name ?? ''), exercise_id: (row.exercise_id as string | null) ?? null }, priors);
-      if (last) lastByRow.set(row.id as string, last);
-    }
-    if (lastByRow.size === rows.length) break;
+  for (const row of rows) {
+    const last = findLastSession({ name: String(row.name ?? ''), exercise_id: (row.exercise_id as string | null) ?? null }, priors);
+    if (last) lastByRow.set(row.id as string, last);
   }
 
   const unit = await loadWeightUnit(db, userId);
@@ -585,11 +620,10 @@ export async function loadExerciseHistory(
   exercise: { exercise_id?: string | null; name?: string | null },
 ): Promise<{ unit: WeightUnit; points: HistoryPoint[] }> {
   const unit = await loadWeightUnit(db, userId);
-  const logs = await loadLogRefs(db, userId, { limit: HISTORY_LOG_LIMIT });
   const exerciseIds = isUuid(exercise.exercise_id) ? [exercise.exercise_id] : [];
   const names = exercise.name?.trim() ? [exercise.name.trim()] : [];
   if (exerciseIds.length === 0 && names.length === 0) return { unit, points: [] };
-  const priors = await loadPriors(db, logs, { exerciseIds, names });
+  const priors = await loadMatchingPriors(db, userId, { exerciseIds, names });
   const target = { name: names[0] ?? '', exercise_id: exerciseIds[0] ?? null };
   // The same matching rule as "last time": by library exercise when both have one.
   return { unit, points: exerciseHistory(priors.filter((prior) => sameExercise(target, prior)), unit) };

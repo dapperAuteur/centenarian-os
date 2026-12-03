@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { ListChecks, Plus, Download, Upload, Search, Loader2, Copy, Trash2, Pencil, BookOpen, Check, ChevronDown, ChevronUp, Info } from 'lucide-react';
 import { offlineFetch } from '@/lib/offline/offline-fetch';
 import ExerciseFormModal from '@/components/exercises/ExerciseFormModal';
+import { matchesExerciseSearch, rankExerciseMatches } from '@/lib/exercises/search';
 import Link from 'next/link';
 
 interface Category {
@@ -37,6 +38,8 @@ interface SystemExercise {
   primary_muscles: string[] | null;
   difficulty: string;
   equipment_needed: string;
+  /** Other common names: "DB RDL" for Dumbbell Romanian Deadlift. */
+  aliases?: string[] | null;
 }
 
 const EQUIPMENT_LABELS: Record<string, string> = {
@@ -135,16 +138,22 @@ export default function ExerciseLibraryPage() {
       const eq = ex.equipment_needed ?? 'none';
       if (eq !== equipmentFilter) return false;
     }
-    if (search && !ex.name.toLowerCase().includes(search.toLowerCase())) return false;
+    if (search && !matchesExerciseSearch(ex, search)) return false;
     return true;
   });
 
-  const sysFiltered = sysExercises.filter((ex) => {
+  // Search matches the name or any other common name, best matches first.
+  const sysInScope = sysExercises.filter((ex) => {
     if (sysCategory !== 'all' && ex.category !== sysCategory) return false;
     if (sysEquipment !== 'all' && ex.equipment_needed !== sysEquipment) return false;
-    if (sysSearch && !ex.name.toLowerCase().includes(sysSearch.toLowerCase())) return false;
     return true;
   });
+  const sysFiltered = sysSearch.trim() ? rankExerciseMatches(sysInScope, sysSearch) : sysInScope;
+  /** The other name that matched, when the search did not match the listed name. */
+  const sysMatchedAlias = (ex: SystemExercise): string | null => {
+    if (!sysSearch.trim() || matchesExerciseSearch({ name: ex.name }, sysSearch)) return null;
+    return (ex.aliases ?? []).find((alias) => matchesExerciseSearch({ name: alias }, sysSearch)) ?? null;
+  };
 
   const handleDuplicate = async (id: string) => {
     const res = await offlineFetch(`/api/exercises/${id}/duplicate`, { method: 'POST' });
@@ -492,6 +501,7 @@ export default function ExerciseLibraryPage() {
                 onChange={(e) => setSysSearch(e.target.value)}
                 className="w-full pl-9 pr-3 py-2 border border-gray-300 rounded-lg text-sm"
                 placeholder="Search system exercises..."
+                aria-label="Search system exercises"
               />
             </div>
           </div>
@@ -516,7 +526,12 @@ export default function ExerciseLibraryPage() {
                       className="w-full text-left p-4 hover:bg-gray-50 transition-colors"
                     >
                       <div className="flex items-start justify-between mb-1.5 gap-2">
-                        <h3 className="font-semibold text-gray-900 text-sm">{ex.name}</h3>
+                        <h3 className="font-semibold text-gray-900 text-sm">
+                          {ex.name}
+                          {sysMatchedAlias(ex) && (
+                            <span className="block text-xs font-normal text-gray-600">also called {sysMatchedAlias(ex)}</span>
+                          )}
+                        </h3>
                         <div className="flex items-center gap-1 shrink-0">
                           <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${DIFFICULTY_COLORS[ex.difficulty] || 'bg-gray-100 text-gray-600'}`}>
                             {ex.difficulty}
