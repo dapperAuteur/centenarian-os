@@ -4,6 +4,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createServiceClient } from '@supabase/supabase-js';
+import { copyPrescription } from '@/lib/workouts/exercise-rows';
 
 function getDb() {
   return createServiceClient(
@@ -54,6 +55,7 @@ export async function POST(
     const exercises = original.workout_template_exercises.map((ex: any) => ({
       template_id: newTemplate.id,
       name: ex.name,
+      ...copyPrescription(ex),
       exercise_id: ex.exercise_id ?? null,
       sets: ex.sets ?? null,
       reps: ex.reps ?? null,

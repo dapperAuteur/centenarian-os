@@ -109,6 +109,28 @@ export function prescriptionColumns(ex: unknown, refs: ExerciseRefs): Input {
   };
 }
 
+/**
+ * The prescription columns of a row read from the database, for a copy of it.
+ * Nothing when the row has none (before migration 235). `keepLinks: false`
+ * drops the substitutions' exercise ids, for a copy of another user's workout.
+ */
+export function copyPrescription(row: unknown, options: { keepLinks?: boolean } = {}): Input {
+  const source = asRecord(row);
+  if (!hasPrescription(source)) return {};
+  const out: Input = {};
+  for (const key of PRESCRIPTION_KEYS) out[key] = source[key] ?? null;
+  const subs = Array.isArray(source.substitutions) ? source.substitutions : [];
+  out.substitutions = subs
+    .map((item) => asRecord(item))
+    .filter((sub) => typeof sub.name === 'string' && sub.name.trim())
+    .slice(0, MAX_SUBSTITUTIONS)
+    .map((sub) => ({
+      name: (sub.name as string).trim(),
+      exercise_id: options.keepLinks === false || typeof sub.exercise_id !== 'string' ? null : sub.exercise_id,
+    }));
+  return out;
+}
+
 /** Every exercise id a list refers to: each row's own, and its substitutions'. */
 export function referencedExerciseIds(exercises: readonly unknown[]): unknown[] {
   const ids: unknown[] = [];
