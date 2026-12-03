@@ -9,6 +9,7 @@ import Link from 'next/link';
 import {
   Plus, Play, Trash2, Edit3, Clock, Dumbbell, Copy,
   ChevronDown, ChevronUp, Upload, Download, Link2, Activity, MessageSquarePlus, ExternalLink, Pencil,
+  ListChecks, LineChart,
 } from 'lucide-react';
 import ActivityLinkModal from '@/components/ui/ActivityLinkModal';
 import WorkoutTemplateForm from '@/components/workouts/WorkoutTemplateForm';
@@ -17,6 +18,7 @@ import SuggestWorkoutEditModal from '@/components/workouts/SuggestWorkoutEditMod
 import { useTrackPageView } from '@/lib/hooks/useTrackPageView';
 import WorkoutFeedbackModal from '@/components/workouts/WorkoutFeedbackModal';
 import { offlineFetch } from '@/lib/offline/offline-fetch';
+import { todayLocal } from '@/lib/dates/local';
 
 interface Exercise {
   id?: string;
@@ -61,6 +63,8 @@ interface Template {
 interface LogExercise {
   name: string;
   exercise_id?: string | null;
+  /** Set only when the workout was started set by set. */
+  sets_planned?: number | null;
   sets_completed: number | null;
   reps_completed: number | null;
   weight_lbs: number | null;
@@ -90,6 +94,7 @@ interface WorkoutLog {
   name: string;
   date: string;
   started_at?: string | null;
+  finished_at?: string | null;
   duration_min: number | null;
   notes: string | null;
   template_id: string | null;
@@ -99,6 +104,10 @@ interface WorkoutLog {
   cooldown_notes?: string | null;
   workout_log_exercises: LogExercise[];
 }
+
+/** A workout started on the set-by-set screen: its exercises carry planned sets. */
+const isSetBySet = (log: WorkoutLog) => log.workout_log_exercises.some((ex) => ex.sets_planned != null);
+const isInProgress = (log: WorkoutLog) => isSetBySet(log) && !!log.started_at && !log.finished_at;
 
 export default function WorkoutsPage() {
   useTrackPageView('workouts', '/dashboard/workouts');
@@ -125,6 +134,10 @@ export default function WorkoutsPage() {
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [feedbackLogId, setFeedbackLogId] = useState<string | undefined>();
   const [feedbackWorkoutName, setFeedbackWorkoutName] = useState<string | undefined>();
+
+  // Starting a workout to log set by set: the id of the template being started, or 'empty'.
+  const [starting, setStarting] = useState<string | null>(null);
+  const [startError, setStartError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -175,6 +188,29 @@ export default function WorkoutsPage() {
     load();
   };
 
+  // Plain fetch, not offlineFetch: a queued start would have no workout to open
+  // and would leave an empty one behind when the queue synced.
+  const handleStart = async (t?: Template) => {
+    setStartError(null);
+    setStarting(t?.id ?? 'empty');
+    try {
+      const res = await fetch('/api/workouts/logs/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ template_id: t?.id ?? null, date: todayLocal() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.id) {
+        router.push(`/dashboard/workouts/${data.id}/session`);
+        return;
+      }
+      setStartError(data.error || 'The workout could not be started. Try again.');
+    } catch {
+      setStartError('Starting a workout set by set needs a connection. Use Log to record it now and it saves when you are back online.');
+    }
+    setStarting(null);
+  };
+
   const handleEditLog = async (logId: string) => {
     const res = await offlineFetch(`/api/workouts/logs/${logId}`);
     if (res.ok) {
@@ -209,36 +245,64 @@ export default function WorkoutsPage() {
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <button
-            onClick={() => setShowQuickLog(true)}
-            className="flex items-center gap-1.5 px-3 py-2 bg-lime-600 text-white rounded-xl text-sm font-medium hover:bg-lime-700 transition"
+            onClick={() => handleStart()}
+            disabled={starting !== null}
+            className="min-h-11 flex items-center gap-1.5 px-3 py-2 bg-sky-600 text-white rounded-xl text-sm font-medium hover:bg-sky-700 disabled:opacity-60 transition"
           >
-            <Play className="w-4 h-4" />
+            <ListChecks className="w-4 h-4" aria-hidden="true" />
+            {starting === 'empty' ? 'Starting...' : 'Start Workout'}
+          </button>
+          <button
+            onClick={() => setShowQuickLog(true)}
+            className="min-h-11 flex items-center gap-1.5 px-3 py-2 bg-lime-600 text-white rounded-xl text-sm font-medium hover:bg-lime-700 transition"
+          >
+            <Play className="w-4 h-4" aria-hidden="true" />
             Quick Log
           </button>
           <button
             onClick={() => { setEditingTemplate(null); setShowTemplateForm(true); }}
-            className="flex items-center gap-1.5 px-3 py-2 bg-gray-900 text-white rounded-xl text-sm font-medium hover:bg-gray-800 transition"
+            className="min-h-11 flex items-center gap-1.5 px-3 py-2 bg-gray-900 text-white rounded-xl text-sm font-medium hover:bg-gray-800 transition"
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-4 h-4" aria-hidden="true" />
             New Template
           </button>
           <Link
-            href="/dashboard/data/import/workouts"
-            className="flex items-center gap-1.5 px-3 py-2 bg-fuchsia-50 text-fuchsia-700 rounded-xl text-sm font-medium hover:bg-fuchsia-100 transition"
+            href="/dashboard/workouts/progress"
+            className="min-h-11 flex items-center gap-1.5 px-3 py-2 bg-sky-50 text-sky-700 rounded-xl text-sm font-medium hover:bg-sky-100 transition"
           >
-            <Upload className="w-4 h-4" />
+            <LineChart className="w-4 h-4" aria-hidden="true" />
+            Progress
+          </Link>
+          <Link
+            href="/dashboard/data/import/workouts"
+            className="min-h-11 flex items-center gap-1.5 px-3 py-2 bg-fuchsia-50 text-fuchsia-700 rounded-xl text-sm font-medium hover:bg-fuchsia-100 transition"
+          >
+            <Upload className="w-4 h-4" aria-hidden="true" />
             Import
           </Link>
           <a
             href="/api/workouts/logs/export"
             download
-            className="flex items-center gap-1.5 px-3 py-2 bg-gray-100 text-gray-700 rounded-xl text-sm font-medium hover:bg-gray-200 transition"
+            className="min-h-11 flex items-center gap-1.5 px-3 py-2 bg-gray-100 text-gray-700 rounded-xl text-sm font-medium hover:bg-gray-200 transition"
           >
-            <Download className="w-4 h-4" />
+            <Download className="w-4 h-4" aria-hidden="true" />
             Export
           </a>
         </div>
       </div>
+
+      {startError && (
+        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 flex items-start justify-between gap-3">
+          <p>{startError}</p>
+          <button
+            type="button"
+            onClick={() => setStartError(null)}
+            className="min-h-11 min-w-11 -my-2 -mr-2 shrink-0 text-sm font-medium text-red-800 hover:underline"
+          >
+            Close
+          </button>
+        </div>
+      )}
 
       {/* Tabs */}
       <div role="tablist" className="flex border-b border-gray-200">
@@ -294,10 +358,10 @@ export default function WorkoutsPage() {
             return (
               <div key={t.id} className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
                 <div
-                  className="flex items-center justify-between p-4 cursor-pointer hover:bg-gray-50 transition"
+                  className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 p-4 cursor-pointer hover:bg-gray-50 transition"
                   onClick={() => setExpandedId(isExpanded ? null : t.id)}
                 >
-                  <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex items-center gap-3 min-w-0 flex-1 basis-48">
                     <div className="w-10 h-10 bg-lime-50 rounded-xl flex items-center justify-center shrink-0">
                       <Dumbbell className="w-5 h-5 text-lime-600" />
                     </div>
@@ -330,10 +394,19 @@ export default function WorkoutsPage() {
                       </button>
                     )}
                     <button
-                      onClick={(e) => { e.stopPropagation(); setLogTemplate(t); }}
-                      className="flex items-center gap-1 px-2.5 py-1.5 bg-lime-600 text-white rounded-lg text-xs font-medium hover:bg-lime-700 transition"
+                      onClick={(e) => { e.stopPropagation(); handleStart(t); }}
+                      disabled={starting !== null}
+                      aria-label={`Start ${t.name} and log it set by set`}
+                      className="min-h-11 flex items-center gap-1 px-3 bg-sky-600 text-white rounded-lg text-xs font-medium hover:bg-sky-700 disabled:opacity-60 transition"
                     >
-                      <Play className="w-3 h-3" /> Log
+                      <ListChecks className="w-3.5 h-3.5" aria-hidden="true" /> {starting === t.id ? 'Starting...' : 'Start'}
+                    </button>
+                    <button
+                      onClick={(e) => { e.stopPropagation(); setLogTemplate(t); }}
+                      aria-label={`Log ${t.name} after the fact, one line per exercise`}
+                      className="min-h-11 flex items-center gap-1 px-3 bg-lime-600 text-white rounded-lg text-xs font-medium hover:bg-lime-700 transition"
+                    >
+                      <Play className="w-3 h-3" aria-hidden="true" /> Log
                     </button>
                     {isExpanded ? <ChevronUp className="w-4 h-4 text-gray-400" /> : <ChevronDown className="w-4 h-4 text-gray-400" />}
                   </div>
@@ -450,7 +523,12 @@ export default function WorkoutsPage() {
             <div key={log.id} className="bg-white border border-gray-200 rounded-2xl p-4 cursor-pointer hover:border-gray-300 transition" onClick={() => router.push(`/dashboard/workouts/${log.id}`)}>
               <div className="flex items-center justify-between mb-2">
                 <div>
-                  <p className="text-sm font-semibold text-gray-900">{log.name}</p>
+                  <p className="text-sm font-semibold text-gray-900">
+                    {log.name}
+                    {isInProgress(log) && (
+                      <span className="ml-2 align-middle text-xs font-medium text-sky-800 bg-sky-50 border border-sky-200 px-2 py-0.5 rounded-full">In progress</span>
+                    )}
+                  </p>
                   <p className="text-xs text-gray-500">
                     {log.date}
                     {log.started_at ? ` · ${new Date(log.started_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}
@@ -459,7 +537,21 @@ export default function WorkoutsPage() {
                   </p>
                 </div>
                 <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-                  <button onClick={() => handleEditLog(log.id)} className="p-1 text-gray-400 hover:text-sky-600" aria-label={`Edit ${log.name}`}>
+                  {isInProgress(log) && (
+                    <Link
+                      href={`/dashboard/workouts/${log.id}/session`}
+                      className="min-h-11 flex items-center px-3 rounded-lg bg-sky-600 text-white text-xs font-medium hover:bg-sky-700 transition"
+                      aria-label={`Resume ${log.name}`}
+                    >
+                      Resume
+                    </Link>
+                  )}
+                  {/* A workout logged set by set is edited on its own screen, where each set can be changed. */}
+                  <button
+                    onClick={() => (isSetBySet(log) ? router.push(`/dashboard/workouts/${log.id}/session`) : handleEditLog(log.id))}
+                    className="p-1 text-gray-400 hover:text-sky-600"
+                    aria-label={`Edit ${log.name}`}
+                  >
                     <Pencil className="w-3.5 h-3.5" />
                   </button>
                   <button onClick={() => handleDuplicateLog(log.id)} className="p-1 text-gray-400 hover:text-indigo-600" aria-label={`Duplicate ${log.name}`}>

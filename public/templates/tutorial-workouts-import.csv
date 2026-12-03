@@ -9,7 +9,7 @@ The Workouts module lives at `/dashboard/workouts` and is built around two core 
 
 **Workout templates** are reusable plans. Think of a template as a blueprint — it defines which exercises to do, in what order, and with what default sets, reps, and weight. You create a template once and use it as many times as you want. Templates live in the Templates tab on the workouts hub.
 
-**Workout logs** are actual completed sessions. When you finish a workout, you log what you actually did — the real sets, reps, weight, how you felt, and any notes. Logs live in the Logs tab. Each log can optionally start from a template, pre-filling the exercises so you only need to adjust the numbers.
+**Workout logs** are actual completed sessions. When you finish a workout, you log what you actually did — the real sets, reps, weight, how you felt, and any notes. Logs live in the History tab. Each log can optionally start from a template, pre-filling the exercises so you only need to adjust the numbers.
 
 ---
 
@@ -17,9 +17,11 @@ The Workouts module lives at `/dashboard/workouts` and is built around two core 
 
 From your dashboard, click **Workouts** in the left sidebar. The hub page has two tabs:
 
-**Templates tab** — shows all your workout templates as cards. Each card displays the template name, exercise count, and action buttons (edit, delete, start workout). Public templates show like/copy/done counts.
+**Templates tab** — shows all your workout templates as cards. Each card displays the template name and exercise count, with two buttons: **Start**, to log the workout set by set while you train, and **Log**, to record it afterward with one line per exercise. Open a card for Edit, Duplicate, and Delete. Public templates show like/copy/done counts.
 
-**Logs tab** — shows your completed workout history. Each log card shows the date, workout name, exercise count, overall feeling (1-5 scale), and purpose tags. Click any log to see full details.
+**History tab** — shows your workout history. Each log card shows the date, workout name, exercises, overall feeling (1-5 scale), and purpose tags. Click any log to see full details. A workout you started set by set and have not finished shows **In progress**, with a **Resume** button.
+
+The buttons above the tabs are **Start Workout** (an empty workout, logged set by set), **Quick Log** (record a workout afterward), **New Template**, **Progress** (graphs of your history), **Import**, and **Export**.
 
 ---
 
@@ -71,7 +73,7 @@ The core of a template is its exercise list. Click **Add Exercise** to open the 
 3. Click an exercise to add it to the template
 4. The exercise appears as a new row in the form
 
-If the exercise you need doesn't exist in your library, you can create it inline — ExercisePicker has a ""Create New"" option that opens the ExerciseFormModal without leaving the template form.
+If the exercise you need isn't in your library, keep typing: the same list shows matches from the **System library** under your own. Choosing one adds it to your library and links it. For a name that is in neither, choose **Use ""your text""** to keep the name as typed.
 
 ---
 
@@ -81,7 +83,7 @@ Each exercise row in the template has default fields:
 
 - **Sets** — how many sets (e.g., 3)
 - **Reps** — target reps per set (e.g., 10)
-- **Weight** — target weight in your preferred unit (e.g., 135 lbs)
+- **Weight** — target weight in pounds (e.g., 135). The set-by-set workout screen can show and log weights in pounds or kilograms
 - **Duration** — for timed exercises like planks (e.g., 60 seconds)
 - **Rest** — rest period between sets (e.g., 90 seconds)
 
@@ -91,7 +93,7 @@ These defaults pre-fill when you start a workout log from this template. You can
 
 ### Reordering Exercises
 
-Drag exercises to reorder them. The order in the template becomes the order in the log. Most people organize by muscle group or by the natural flow of their session — compound movements first, isolation last, core at the end.
+Exercises stay in the order you add them, and there is no reordering yet, so add them in the order you train. The order in the template becomes the order in the log. Most people organize by muscle group or by the natural flow of their session — compound movements first, isolation last, core at the end.
 
 ---
 
@@ -100,7 +102,8 @@ Drag exercises to reorder them. The order in the template becomes the order in t
 Click **Save Template**. The template appears on your hub's Templates tab. From here you can:
 
 - **Edit** — reopen the form and modify exercises or defaults
-- **Start Workout** — begin a log pre-filled with this template's exercises
+- **Start** — log the workout set by set while you train, with this template's exercises and targets
+- **Log** — record the workout afterward, pre-filled with this template's exercises
 - **Delete** — remove the template (logs created from it are not affected)
 
 Templates are private by default. You can toggle visibility to public in Lesson 07.",markdown
@@ -110,11 +113,30 @@ Getting Started,1,3,Logging a Workout,text,300,true,,"Templates are the plan. Lo
 
 ### Starting a Log
 
-You have two ways to start a workout log:
+You have three ways to start a workout log:
 
-**From a template** — on the Workouts hub, find your template card and click **Start Workout**. This creates a new log pre-filled with the template's exercises and their default sets, reps, and weight. Adjust any numbers to match what you actually did.
+**Set by set, while you train** — on the Workouts hub, find your template card and click **Start**. This opens the workout screen with the template's exercises. The next section covers it.
 
-**From blank** — click **Log Workout** on the hub to start an empty log. Add exercises manually using ExercisePicker, just like building a template. This is useful for unstructured sessions or trying something new.
+**Afterward, from a template** — click **Log** on the template card. This opens a form pre-filled with the template's exercises and their default sets, reps, and weight. Adjust any numbers to match what you actually did.
+
+**From blank** — click **Start Workout** on the hub for an empty workout logged set by set, or **Quick Log** to record one afterward. Add exercises using ExercisePicker, just like building a template. This is useful for unstructured sessions or trying something new.
+
+---
+
+### Logging Set by Set
+
+The workout screen shows one card per exercise. Each card has:
+
+- **The target** from the template: sets, rep range, rest, warm-up sets, effort (RPE), and what the last set is taken to, when the template gives them
+- **Last time** — the weight and reps of each set the last time you logged this exercise
+- **A suggestion** for today. When every set last time reached the top of the rep range, it suggests about 10% more weight (rounded to 5 lb or 2.5 kg) at the bottom of the range. Otherwise it suggests the same weight for more reps
+- **A row for each set** — type the weight and reps and press **Done**. An empty box records the number shown in it, so pressing Done on an untouched row records the suggestion
+
+Every set saves the moment you press Done, so there is nothing to lose if you close the page; open the workout again from the History tab with **Resume**. After a working set a rest timer starts and tells you when the plan's rest range is reached.
+
+On each card you can also open **History** for graphs of that exercise, **Swap** it for one of the template's substitutions or any other exercise (for today only), read **How to do it**, add or remove sets, add warm-up sets, and keep a note. The **lb / kg** switch at the top changes the unit for the whole screen.
+
+When you are done, press **Finish workout**, choose how it felt, and add any notes. The rest of this lesson covers the afterward form.
 
 ---
 
@@ -148,17 +170,23 @@ If you started from a template, these are pre-filled with the template defaults.
 
 ### Saving the Log
 
-Click **Save Workout**. This creates a `workout_log` entry in the database along with `workout_log_exercises` rows for each exercise. The log appears on the Logs tab of your hub.
+Click **Save Workout**. This creates a `workout_log` entry in the database along with `workout_log_exercises` rows for each exercise. The log appears on the History tab of your hub.
 
 After saving, the WorkoutFeedbackModal may appear (covered in Lesson 06) to capture your post-workout mood and difficulty rating.
 
-Saving a log also auto-increments the `done_count` on the source template (if you started from one) and the `use_count` on each exercise used. These counters help you see which templates and exercises you rely on most.
+Saving a log also raises the `use_count` on the source template (if you started from one of your own) and the `use_count` on each library exercise used. These counters help you see which templates and exercises you rely on most.
 
 ---
 
 ### Viewing Log Details
 
-Click any log card on the Logs tab to see the full detail page. This shows all session fields, every exercise with actual numbers, any advanced fields used, and the activity links section.",markdown
+Click any log card on the History tab to see the full detail page. This shows all session fields, every exercise with actual numbers, any advanced fields used, and the activity links section. A workout logged set by set lists every set, and **Edit sets** opens the workout screen to change them.
+
+---
+
+### Seeing Your Progress
+
+Click **Progress** on the Workouts hub. Choose a period and an exercise. The page shows your working sets and volume (weight × reps) for each week, then the chosen exercise over time: the weight of its top set, the reps on that set, and its volume. Each graph has a table of the same numbers. Workouts logged with one line per exercise are included, read as equal sets.",markdown
 Advanced Training,2,1,Enhanced Fields,text,360,true,,"The basic sets/reps/weight fields cover most sessions. But if you want to track your training with the precision of a coach, the Enhanced Fields give you over a dozen additional data points per exercise. Every exercise row in both templates and logs has a collapsible **Advanced** section — click to expand it.
 
 ---
@@ -205,7 +233,7 @@ Advanced Training,2,1,Enhanced Fields,text,360,true,,"The basic sets/reps/weight
 
 ### Training Context
 
-**Phase** — a text label for your current training phase: Accumulation, Intensification, Deload, Peaking, or custom. Helps you categorize logs within a periodization plan.
+**Phase** — where the exercise sits in the session: Warm-up, Working, or Cool-down.
 
 **Feeling** — a per-exercise log-only field. How did this specific exercise feel? Separate from the session-level overall feeling.
 
@@ -260,7 +288,7 @@ Based on your answers, it recommends one of the 12 templates. This removes the d
 
 ### Using Nomad Templates
 
-Nomad templates work exactly like any other workout template. Click **Start Workout** on a template card to open the WorkoutLogForm pre-filled with that template's exercises. Adjust sets, reps, and weight to match your session. Save the log.
+Nomad templates work exactly like any other workout template. Click **Log This Workout** on a routine to open the WorkoutLogForm pre-filled with that routine's exercises. Adjust sets, reps, and weight to match your session. Save the log.
 
 After saving a Nomad workout, the WorkoutFeedbackModal appears automatically (covered in Lesson 06). The Nomad system uses this feedback to help the CentenarianOS team refine the protocols over time.
 
@@ -361,9 +389,11 @@ Every public template has a shareable URL. Click the **Share** button to copy th
 
 ### How Done Count Works
 
-When you save a workout log, the system checks if the log was started from a template. If it was, the template's done_count increments by one. Additionally, the `use_count` on each exercise in the log increments. These counters update across both your personal templates and public templates.
+The done count goes up when someone taps **Done** on a template. A second tap within a short time asks you to confirm, so one workout is not counted twice by accident.
 
-This means completing a workout benefits the whole community — your log adds to the done count that helps other users identify effective templates.",markdown
+Saving a workout log is counted separately: it raises the `use_count` of your own template (if the log started from one) and the `use_count` of each library exercise in the log.
+
+This means marking a workout done benefits the whole community — your tap adds to the done count that helps other users identify effective templates.",markdown
 Social & Data,3,2,Import and Export,text,240,true,,"If you have workout data in spreadsheets, another app, or just want to back up your training history, the Data Hub handles import and export for workouts.
 
 ---
@@ -377,7 +407,10 @@ The export includes every workout log and its exercises. Each row represents one
 - Workout name, date, overall feeling, purpose
 - Exercise name, sets, reps, weight, duration
 - Enhanced fields: RPE, tempo, superset group, circuit, to_failure, side, etc.
-- Warmup and cooldown notes (on the first row of each workout)
+- Set Detail: for a workout logged set by set, every set of the exercise in one cell, such as `W1: 95 lb x 10; 1: 185 lb x 8; 2: 185 lb x 7 @9` (W marks a warm-up set, @ is effort)
+- The workout's notes and its warmup and cooldown notes (on the first row of each workout)
+
+An exported file can be imported as it is
 
 You can filter exports by date range using the `?from=` and `?to=` query parameters. The CSV is compatible with Excel, Google Sheets, and any data analysis tool.
 
@@ -389,7 +422,7 @@ Click **Import** on the Workouts card in the Data Hub. This opens the GenericImp
 
 **Preparing your CSV:**
 
-Download the template at `/templates/workouts-import-template.csv` for the correct column headers and example rows. The template shows the expected format for each field.
+Download the template at `/templates/workouts-import-template.csv` for the correct column headers and example rows. The template shows the expected format for each field, including `set_detail` for the sets of an exercise. A file from Export also imports as it is.
 
 **How rows are grouped:**
 

@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createServiceClient } from '@supabase/supabase-js';
 import { checkOwned, checkReferences, invalidReferenceMessage, ownedIds } from '@/lib/auth/ownership';
+import { referencedExerciseIds, syncChildRows, templateExerciseColumns } from '@/lib/workouts/exercise-rows';
 
 function getDb() {
   return createServiceClient(
@@ -39,7 +40,7 @@ export async function PATCH(
     exerciseList.map((ex) => (ex && typeof ex === 'object' ? (ex as Record<string, unknown>)[key] : null));
   const [categoryRefs, exerciseRefs, equipmentRefs] = await Promise.all([
     checkReferences(db, user.id, [{ field: 'category_id', table: 'workout_categories', id: body.category_id, allowPublic: true }]),
-    ownedIds(db, user.id, 'exercises', idsOf('exercise_id'), { allowPublic: true }),
+    ownedIds(db, user.id, 'exercises', referencedExerciseIds(exerciseList), { allowPublic: true }),
     ownedIds(db, user.id, 'equipment', idsOf('equipment_id'), { allowPublic: true }),
   ]);
   if (categoryRefs.failed || exerciseRefs.failed || equipmentRefs.failed) {
@@ -64,45 +65,18 @@ export async function PATCH(
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  // Replace exercises if provided
+  // Save the exercises if provided. Rows are updated in place by id, so a
+  // logged exercise that points at a template row keeps its link.
   if (Array.isArray(body.exercises)) {
-    await db.from('workout_template_exercises').delete().eq('template_id', id);
-
-    if (body.exercises.length > 0) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const rows = body.exercises.map((ex: any, i: number) => ({
-        template_id: id,
-        name: ex.name,
-        exercise_id: exerciseRefs.has(ex.exercise_id) ? ex.exercise_id : null,
-        sets: ex.sets ?? null,
-        reps: ex.reps ?? null,
-        weight_lbs: ex.weight_lbs ? Number(ex.weight_lbs) : null,
-        duration_sec: ex.duration_sec ? Number(ex.duration_sec) : null,
-        rest_sec: ex.rest_sec ?? 60,
-        sort_order: i,
-        notes: ex.notes ?? null,
-        equipment_id: equipmentRefs.has(ex.equipment_id) ? ex.equipment_id : null,
-        is_circuit: ex.is_circuit ?? false,
-        is_negative: ex.is_negative ?? false,
-        is_isometric: ex.is_isometric ?? false,
-        to_failure: ex.to_failure ?? false,
-        is_superset: ex.is_superset ?? false,
-        superset_group: ex.superset_group ?? null,
-        is_balance: ex.is_balance ?? false,
-        is_unilateral: ex.is_unilateral ?? false,
-        percent_of_max: ex.percent_of_max ?? null,
-        rpe: ex.rpe ?? null,
-        tempo: ex.tempo || null,
-        distance_miles: ex.distance_miles ?? null,
-        hold_sec: ex.hold_sec ?? null,
-        phase: ex.phase || null,
-        is_bodyweight: ex.is_bodyweight ?? false,
-        is_timed: ex.is_timed ?? false,
-        per_side: ex.per_side ?? false,
-      }));
-
-      await db.from('workout_template_exercises').insert(rows);
-    }
+    const refs = { exercises: exerciseRefs, equipment: equipmentRefs };
+    const result = await syncChildRows(
+      db, 'workout_template_exercises', 'template_id', id,
+      exerciseList.map((ex) => ({
+        id: ex && typeof ex === 'object' ? (ex as Record<string, unknown>).id : undefined,
+        columns: templateExerciseColumns(ex, refs),
+      })),
+    );
+    if (!result.ok) return NextResponse.json({ error: 'Could not save the exercises' }, { status: 500 });
   }
 
   const { data } = await db

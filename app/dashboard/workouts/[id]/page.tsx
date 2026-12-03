@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import {
-  ArrowLeft, Calendar, Clock, Dumbbell, Copy, Trash2, Loader2, Pencil, Play,
+  ArrowLeft, Calendar, Clock, Dumbbell, Copy, Trash2, Loader2, Pencil, Play, ListChecks,
 } from 'lucide-react';
 import Link from 'next/link';
 import { offlineFetch } from '@/lib/offline/offline-fetch';
@@ -12,6 +12,8 @@ import ActivityLinker from '@/components/ui/ActivityLinker';
 import LifeCategoryTagger from '@/components/ui/LifeCategoryTagger';
 import WorkoutLogForm from '@/components/workouts/WorkoutLogForm';
 import MuscleDiagram from '@/components/ui/MuscleDiagram';
+import { formatSet } from '@/lib/workouts/format';
+import type { WeightUnit } from '@/lib/workouts/prescription';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyExercise = any;
@@ -34,6 +36,47 @@ interface WorkoutLog {
 
 const FEELING_LABELS = ['', 'Awful', 'Hard', 'OK', 'Good', 'Great'];
 
+interface LoggedSetRow {
+  kind: 'warmup' | 'working';
+  set_number: number;
+  weight: number | null;
+  weight_unit: WeightUnit;
+  reps: number | null;
+  duration_sec: number | null;
+  extra_reps: number | null;
+}
+
+/**
+ * The sets of one exercise as text, in the unit they were logged in:
+ * "185 × 10", "185 × 9" for the working sets, and the same for warm-ups.
+ * The unit is empty when no set has a weight (bodyweight, timed).
+ */
+function setLines(ex: AnyExercise): { unit: string; warmup: string[]; working: string[] } | null {
+  const sets: LoggedSetRow[] = [...(ex.workout_log_sets ?? [])].sort((a, b) => a.set_number - b.set_number);
+  if (sets.length === 0) return null;
+  const weighted = sets.find((s) => s.weight != null && Number(s.weight) > 0);
+  const unit: WeightUnit = weighted?.weight_unit === 'kg' ? 'kg' : 'lb';
+  const line = (kind: LoggedSetRow['kind']) =>
+    sets.filter((s) => s.kind === kind && (s.reps != null || s.duration_sec != null)).map((s) => formatSet(s, unit));
+  const warmup = line('warmup');
+  const working = line('working');
+  return warmup.length > 0 || working.length > 0 ? { unit: weighted ? ` (${unit})` : '', warmup, working } : null;
+}
+
+/** Each set stays whole when the line wraps: "100 × 12," never breaks at the ×. */
+function SetList({ sets }: { sets: string[] }) {
+  return (
+    <>
+      {sets.map((text, i) => (
+        <span key={i} className="whitespace-nowrap">
+          {text}
+          {i < sets.length - 1 ? ', ' : ''}
+        </span>
+      ))}
+    </>
+  );
+}
+
 const SUPERSET_COLORS = [
   'border-l-blue-500', 'border-l-purple-500', 'border-l-emerald-500',
   'border-l-amber-500', 'border-l-rose-500', 'border-l-cyan-500',
@@ -55,6 +98,8 @@ export default function WorkoutDetailPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [workout, setWorkout] = useState<WorkoutLog | null>(null);
+  // True once the database has per-set logging (migration 235).
+  const [perSet, setPerSet] = useState(false);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [showEdit, setShowEdit] = useState(false);
@@ -67,6 +112,7 @@ export default function WorkoutDetailPage() {
       if (res.ok) {
         const data = await res.json();
         setWorkout(data.workout || null);
+        setPerSet(data.per_set === true);
       }
     } catch { /* handled */ }
     finally { setLoading(false); }
@@ -118,6 +164,9 @@ export default function WorkoutDetailPage() {
       </div>
     );
   }
+
+  const hasSets = workout.workout_log_exercises.some((ex: AnyExercise) => (ex.workout_log_sets ?? []).length > 0);
+  const inProgress = hasSets && !!workout.started_at && !workout.finished_at;
 
   // Build superset group color map
   const supersetGroups = new Map<number, number>();
@@ -245,6 +294,8 @@ export default function WorkoutDetailPage() {
               const supersetColor = ex.is_superset && ex.superset_group != null
                 ? SUPERSET_COLORS[supersetGroups.get(ex.superset_group)! % SUPERSET_COLORS.length]
                 : '';
+              // Logged set by set: the sets are listed, so the one-line total is left out.
+              const lines = setLines(ex);
 
               return (
                 <div key={ex.id} className={`px-6 py-4 ${supersetColor ? `border-l-4 ${supersetColor}` : ''}`}>
@@ -258,8 +309,24 @@ export default function WorkoutDetailPage() {
                         ) : ex.name}
                       </p>
                       {ex.notes && <p className="text-xs text-gray-400 mt-0.5">{ex.notes}</p>}
+                      {lines && (
+                        <dl className="mt-1.5 text-sm text-gray-700 space-y-0.5">
+                          {lines.warmup.length > 0 && (
+                            <div className="flex gap-2">
+                              <dt className="text-gray-600 shrink-0">Warm-up{lines.unit}</dt>
+                              <dd className="tabular-nums"><SetList sets={lines.warmup} /></dd>
+                            </div>
+                          )}
+                          {lines.working.length > 0 && (
+                            <div className="flex gap-2">
+                              <dt className="text-gray-600 shrink-0">Sets{lines.unit}</dt>
+                              <dd className="tabular-nums font-medium text-gray-900"><SetList sets={lines.working} /></dd>
+                            </div>
+                          )}
+                        </dl>
+                      )}
                     </div>
-                    <div className="text-right text-sm text-gray-600 space-x-4">
+                    <div className={`text-right text-sm text-gray-600 space-x-4 ${lines ? 'hidden' : ''}`}>
                       {ex.sets_completed != null && <span>{ex.sets_completed} sets</span>}
                       {ex.is_timed ? (
                         ex.duration_sec != null && <span>{ex.duration_sec}s</span>
@@ -329,29 +396,44 @@ export default function WorkoutDetailPage() {
       <div className="bg-white border border-gray-200 rounded-2xl p-4">
         <h3 className="text-sm font-medium text-gray-700 mb-3">Actions</h3>
         <div className="flex flex-wrap gap-2">
+          {perSet && (
+            <Link
+              href={`/dashboard/workouts/${workout.id}/session`}
+              className="min-h-11 flex items-center gap-1.5 px-3 py-2 bg-sky-600 text-white rounded-lg text-sm font-medium hover:bg-sky-700 transition"
+            >
+              <ListChecks className="w-3.5 h-3.5" aria-hidden="true" />
+              {inProgress ? 'Resume workout' : hasSets ? 'Edit sets' : 'Log set by set'}
+            </Link>
+          )}
           <button
             onClick={() => setShowEdit(true)}
             disabled={!!actionLoading}
-            className="flex items-center gap-1.5 px-3 py-2 bg-sky-50 text-sky-700 rounded-lg text-sm font-medium hover:bg-sky-100 disabled:opacity-50 transition"
+            className="min-h-11 flex items-center gap-1.5 px-3 py-2 bg-sky-50 text-sky-700 rounded-lg text-sm font-medium hover:bg-sky-100 disabled:opacity-50 transition"
           >
-            <Pencil className="w-3.5 h-3.5" /> Edit
+            <Pencil className="w-3.5 h-3.5" aria-hidden="true" /> {hasSets ? 'Edit details' : 'Edit'}
           </button>
           <button
             onClick={handleDuplicate}
             disabled={!!actionLoading}
-            className="flex items-center gap-1.5 px-3 py-2 bg-orange-50 text-orange-700 rounded-lg text-sm font-medium hover:bg-orange-100 disabled:opacity-50 transition"
+            className="min-h-11 flex items-center gap-1.5 px-3 py-2 bg-orange-50 text-orange-700 rounded-lg text-sm font-medium hover:bg-orange-100 disabled:opacity-50 transition"
           >
-            <Copy className="w-3.5 h-3.5" /> Duplicate
+            <Copy className="w-3.5 h-3.5" aria-hidden="true" /> Duplicate
           </button>
           <button
             onClick={handleDelete}
             disabled={!!actionLoading}
-            className="flex items-center gap-1.5 px-3 py-2 bg-red-50 text-red-600 rounded-lg text-sm font-medium hover:bg-red-100 disabled:opacity-50 transition"
+            className="min-h-11 flex items-center gap-1.5 px-3 py-2 bg-red-50 text-red-700 rounded-lg text-sm font-medium hover:bg-red-100 disabled:opacity-50 transition"
           >
-            <Trash2 className="w-3.5 h-3.5" /> Delete
+            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" /> Delete
           </button>
           {actionLoading && <Loader2 className="w-4 h-4 animate-spin text-gray-400 self-center" />}
         </div>
+        {hasSets && (
+          <p className="mt-3 text-xs text-gray-600">
+            This workout was logged set by set. Edit sets changes the weight and reps of each set. Edit details changes
+            the name, date, notes and feeling, and leaves the sets as they are.
+          </p>
+        )}
       </div>
 
       {/* Activity Links + Life Categories */}
