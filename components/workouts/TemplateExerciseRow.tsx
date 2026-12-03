@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { ChevronDown, ChevronUp, GripVertical, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, GripVertical, SlidersHorizontal, Trash2 } from 'lucide-react';
 import ExercisePicker from '@/components/exercises/ExercisePicker';
 import PrescriptionFields, { hasPlanValues, type PrescriptionValues } from './PrescriptionFields';
 
@@ -116,7 +116,7 @@ export default function TemplateExerciseRow({ exercise, onChange, onRemove, equi
         <button type="button" onClick={() => setShowAdvanced(!showAdvanced)}
           className="min-h-11 min-w-11 flex items-center justify-center rounded text-gray-500 hover:text-gray-700 hover:bg-gray-100"
           aria-label="More options for this exercise" aria-expanded={showAdvanced}>
-          {showAdvanced ? <ChevronUp className="w-4 h-4" aria-hidden="true" /> : <ChevronDown className="w-4 h-4" aria-hidden="true" />}
+          <SlidersHorizontal className={`w-4 h-4 ${showAdvanced ? 'text-sky-700' : ''}`} aria-hidden="true" />
         </button>
         <button type="button" onClick={onRemove}
           className="min-h-11 min-w-11 flex items-center justify-center rounded text-gray-500 hover:text-red-600 hover:bg-red-50"
