@@ -65,6 +65,8 @@ interface ParsedRow {
   purpose: string[];
   overall_feeling: number | null;
   notes: string | null;
+  warmup_notes: string | null;
+  cooldown_notes: string | null;
   exercise: ParsedExercise | null;
 }
 
@@ -161,7 +163,10 @@ export async function POST(request: NextRequest) {
       duration_min: durationMin && !isNaN(durationMin) ? durationMin : null,
       purpose,
       overall_feeling: overallFeeling && !isNaN(overallFeeling) ? overallFeeling : null,
-      notes: !exerciseName ? (row.notes?.trim() || null) : null,
+      // The workout's own notes: their own column, or the Notes column on a row with no exercise.
+      notes: row.workout_notes?.trim() || (!exerciseName ? (row.notes?.trim() || null) : null),
+      warmup_notes: row.warmup_notes?.trim() || null,
+      cooldown_notes: row.cooldown_notes?.trim() || null,
       exercise,
     });
   }
@@ -179,6 +184,8 @@ export async function POST(request: NextRequest) {
     purpose: string[];
     overall_feeling: number | null;
     notes: string | null;
+    warmup_notes: string | null;
+    cooldown_notes: string | null;
     exercises: ParsedExercise[];
   }>();
 
@@ -189,6 +196,8 @@ export async function POST(request: NextRequest) {
     if (existing) {
       if (!existing.duration_min && p.duration_min) existing.duration_min = p.duration_min;
       if (!existing.notes && p.notes) existing.notes = p.notes;
+      if (!existing.warmup_notes && p.warmup_notes) existing.warmup_notes = p.warmup_notes;
+      if (!existing.cooldown_notes && p.cooldown_notes) existing.cooldown_notes = p.cooldown_notes;
       if (p.purpose.length > 0 && existing.purpose.length === 0) existing.purpose = p.purpose;
       if (!existing.overall_feeling && p.overall_feeling) existing.overall_feeling = p.overall_feeling;
       if (p.exercise) existing.exercises.push(p.exercise);
@@ -200,6 +209,8 @@ export async function POST(request: NextRequest) {
         purpose: p.purpose,
         overall_feeling: p.overall_feeling,
         notes: p.notes,
+        warmup_notes: p.warmup_notes,
+        cooldown_notes: p.cooldown_notes,
         exercises: p.exercise ? [p.exercise] : [],
       });
     }
@@ -283,6 +294,8 @@ export async function POST(request: NextRequest) {
         date: group.date,
         duration_min: group.duration_min,
         notes: group.notes,
+        warmup_notes: group.warmup_notes,
+        cooldown_notes: group.cooldown_notes,
         purpose: group.purpose.length > 0 ? group.purpose : [],
         overall_feeling: group.overall_feeling,
       })

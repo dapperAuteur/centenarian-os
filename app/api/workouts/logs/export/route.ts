@@ -2,12 +2,14 @@
 // GET: export workout logs (denormalized with exercises) as CSV
 // One row per exercise. A workout logged set by set also carries its sets in
 // the last column, "Set Detail" (lib/workouts/csv-sets.ts); the Sets, Reps and
-// Weight columns stay as the one-line summary. The import reads this file back.
+// Weight columns stay as the one-line summary. The workout's own notes and its
+// warm-up and cool-down notes are on the first row of each workout. The import
+// reads this file back.
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { buildCsvResponse } from '@/lib/csv/helpers';
-import { encodeSetDetail } from '@/lib/workouts/csv-sets';
+import { WORKOUT_EXPORT_HEADERS, encodeSetDetail } from '@/lib/workouts/csv-sets';
 
 export async function GET(request: NextRequest) {
   const supabase = await createClient();
@@ -46,7 +48,8 @@ export async function GET(request: NextRequest) {
       .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0)) ?? null;
 
     if (exercises && exercises.length > 0) {
-      for (const ex of exercises) {
+      for (const [index, ex] of exercises.entries()) {
+        const first = index === 0;
         rows.push([
           log.date || '',
           log.name || '',
@@ -77,6 +80,9 @@ export async function GET(request: NextRequest) {
           ex.is_unilateral ? 'true' : '',
           ex.notes || '',
           encodeSetDetail(ex.workout_log_sets ?? []),
+          first ? log.notes || '' : '',
+          first ? log.warmup_notes || '' : '',
+          first ? log.cooldown_notes || '' : '',
         ]);
       }
     } else {
@@ -90,19 +96,15 @@ export async function GET(request: NextRequest) {
         '', '', '', '', '', '', '', '',
         log.notes || '',
         '',
+        log.notes || '',
+        log.warmup_notes || '',
+        log.cooldown_notes || '',
       ]);
     }
   }
 
   return buildCsvResponse(
-    [
-      'Date', 'Workout Name', 'Duration Min', 'Purpose', 'Overall Feeling',
-      'Exercise', 'Sets', 'Reps', 'Weight lbs', 'Duration Sec', 'Rest Sec',
-      'RPE', 'Tempo', 'Percent of Max', 'Distance Miles', 'Hold Sec',
-      'Phase', 'Side', 'Feeling',
-      'Circuit', 'Negative', 'Isometric', 'To Failure', 'Superset', 'Superset Group',
-      'Balance', 'Unilateral', 'Notes', 'Set Detail',
-    ],
+    [...WORKOUT_EXPORT_HEADERS],
     rows,
     'centenarianos-workouts-export.csv',
   );

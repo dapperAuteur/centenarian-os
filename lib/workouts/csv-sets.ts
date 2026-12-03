@@ -88,6 +88,17 @@ export function decodeSetDetail(cell: unknown): { sets: CsvSet[]; error: string 
   return { sets, error: null };
 }
 
+/** The workout export's columns, in order. One row per exercise. */
+export const WORKOUT_EXPORT_HEADERS = [
+  'Date', 'Workout Name', 'Duration Min', 'Purpose', 'Overall Feeling',
+  'Exercise', 'Sets', 'Reps', 'Weight lbs', 'Duration Sec', 'Rest Sec',
+  'RPE', 'Tempo', 'Percent of Max', 'Distance Miles', 'Hold Sec',
+  'Phase', 'Side', 'Feeling',
+  'Circuit', 'Negative', 'Isometric', 'To Failure', 'Superset', 'Superset Group',
+  'Balance', 'Unilateral', 'Notes', 'Set Detail',
+  'Workout Notes', 'Warmup Notes', 'Cooldown Notes',
+] as const;
+
 /**
  * The export's column headers, after the importer lower-cases them and joins
  * words with underscores, mapped to the keys the import reads. With these an

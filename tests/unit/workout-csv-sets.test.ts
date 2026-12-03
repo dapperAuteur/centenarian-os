@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decodeSetDetail, encodeSetDetail, normalizeWorkoutCsvRow, type CsvSet } from '../../lib/workouts/csv-sets.ts';
+import { WORKOUT_EXPORT_HEADERS, decodeSetDetail, encodeSetDetail, normalizeWorkoutCsvRow, type CsvSet } from '../../lib/workouts/csv-sets.ts';
 import { normalizeHeader } from '../../lib/csv/normalize-header.ts';
 
 const set = (over: Partial<CsvSet>): CsvSet => ({
@@ -83,20 +83,12 @@ test('a warm-up and a working set may share a number', () => {
 });
 
 test('every header the export writes becomes a key the import reads', () => {
-  const exportHeaders = [
-    'Date', 'Workout Name', 'Duration Min', 'Purpose', 'Overall Feeling',
-    'Exercise', 'Sets', 'Reps', 'Weight lbs', 'Duration Sec', 'Rest Sec',
-    'RPE', 'Tempo', 'Percent of Max', 'Distance Miles', 'Hold Sec',
-    'Phase', 'Side', 'Feeling',
-    'Circuit', 'Negative', 'Isometric', 'To Failure', 'Superset', 'Superset Group',
-    'Balance', 'Unilateral', 'Notes', 'Set Detail',
-  ];
-  const row = normalizeWorkoutCsvRow(Object.fromEntries(exportHeaders.map((h) => [normalizeHeader(h), `value of ${h}`])));
+  const row = normalizeWorkoutCsvRow(Object.fromEntries(WORKOUT_EXPORT_HEADERS.map((h) => [normalizeHeader(h), `value of ${h}`])));
   const importKeys = [
     'date', 'name', 'duration_min', 'purpose', 'overall_feeling', 'exercise_name', 'sets_completed', 'reps_completed',
     'weight_lbs', 'duration_sec', 'rest_sec', 'rpe', 'tempo', 'percent_of_max', 'distance_miles', 'hold_sec', 'phase',
     'side', 'feeling', 'is_circuit', 'is_negative', 'is_isometric', 'to_failure', 'is_superset', 'superset_group',
-    'is_balance', 'is_unilateral', 'notes', 'set_detail',
+    'is_balance', 'is_unilateral', 'notes', 'set_detail', 'workout_notes', 'warmup_notes', 'cooldown_notes',
   ];
   for (const key of importKeys) assert.ok(row[key] !== undefined, `missing ${key}`);
   assert.equal(row.name, 'value of Workout Name');
