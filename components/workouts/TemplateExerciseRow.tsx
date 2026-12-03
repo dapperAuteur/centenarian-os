@@ -3,8 +3,11 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronUp, GripVertical, Trash2 } from 'lucide-react';
 import ExercisePicker from '@/components/exercises/ExercisePicker';
+import PrescriptionFields, { hasPlanValues, type PrescriptionValues } from './PrescriptionFields';
 
-export interface TemplateExercise {
+export interface TemplateExercise extends PrescriptionValues {
+  /** The saved row's id, sent back so an edit updates the row in place. */
+  id?: string;
   name: string;
   exercise_id?: string | null;
   sets?: number | null;
@@ -38,10 +41,13 @@ interface Props {
   onChange: (ex: TemplateExercise) => void;
   onRemove: () => void;
   equipment?: { id: string; name: string }[];
+  /** Show the set-by-set plan fields. Off until the database has their columns (migration 235). */
+  showPlan?: boolean;
 }
 
-export default function TemplateExerciseRow({ exercise, onChange, onRemove, equipment }: Props) {
-  const [showAdvanced, setShowAdvanced] = useState(false);
+export default function TemplateExerciseRow({ exercise, onChange, onRemove, equipment, showPlan = false }: Props) {
+  // A row that already has a plan opens with it showing.
+  const [showAdvanced, setShowAdvanced] = useState(() => hasPlanValues(exercise));
 
   const set = <K extends keyof TemplateExercise>(key: K, val: TemplateExercise[K]) => {
     onChange({ ...exercise, [key]: val });
@@ -129,7 +135,7 @@ export default function TemplateExerciseRow({ exercise, onChange, onRemove, equi
         <div className="flex items-center gap-1 mt-1.5">
           <button type="button" onClick={() => setShowAdvanced(!showAdvanced)}
             className="min-h-11 min-w-11 flex items-center justify-center rounded text-gray-400 hover:text-gray-600 hover:bg-gray-100"
-            aria-label="Toggle advanced options" aria-expanded={showAdvanced}>
+            aria-label={showPlan ? 'Toggle the set-by-set plan and more options' : 'Toggle advanced options'} aria-expanded={showAdvanced}>
             {showAdvanced ? <ChevronUp className="w-4 h-4" aria-hidden="true" /> : <ChevronDown className="w-4 h-4" aria-hidden="true" />}
           </button>
           <button type="button" onClick={onRemove}
@@ -171,6 +177,14 @@ export default function TemplateExerciseRow({ exercise, onChange, onRemove, equi
       {/* Advanced section */}
       {showAdvanced && (
         <div className="pl-6 space-y-3 border-t border-gray-100 pt-3">
+          {showPlan && (
+            <PrescriptionFields
+              values={exercise}
+              exerciseName={exercise.name}
+              onChange={(changes) => onChange({ ...exercise, ...changes })}
+            />
+          )}
+
           {/* Boolean toggles */}
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="Exercise flags">
             {boolFlags.map(({ key, label }) => (

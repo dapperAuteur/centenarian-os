@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createServiceClient } from '@supabase/supabase-js';
+import { copyPrescription } from '@/lib/workouts/exercise-rows';
 
 function getDb() {
   return createServiceClient(
@@ -66,6 +67,8 @@ export async function POST(
     const rows = exercises.map((ex: any) => ({
       template_id: copy.id,
       name: ex.name,
+      // A copy of someone else's workout keeps substitution names, not their exercise ids.
+      ...copyPrescription(ex, { keepLinks: false }),
       exercise_id: ex.exercise_id,
       sets: ex.sets,
       reps: ex.reps,

@@ -26,6 +26,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { checkOwned, checkReferences, invalidReferenceMessage, ownedIds } from '../auth/ownership.ts';
+import { insertChildRows, logExerciseColumns, referencedExerciseIds } from '../workouts/exercise-rows.ts';
 import { findLearnedCategory } from '../finance/learned-categories.ts';
 import { fxFieldsFor, loadAccountCurrency, loadHomeCurrency } from '../finance/fx/server.ts';
 import { syncAutoLifeAreas } from '../categories/life-areas.ts';
@@ -297,8 +298,8 @@ export async function createWorkoutLog(
 ): Promise<CreateResult<Record<string, unknown>>> {
   const { template_id, name, date, started_at, finished_at, duration_min, notes, purpose, overall_feeling, warmup_notes, cooldown_notes } = input;
   const exerciseList: unknown[] = Array.isArray(input.exercises) ? input.exercises : [];
-  const idsOf = (key: 'exercise_id' | 'equipment_id') =>
-    exerciseList.map((ex) => (ex && typeof ex === 'object' ? (ex as Record<string, unknown>)[key] : null));
+  const equipmentIds = exerciseList.map((ex) =>
+    ex && typeof ex === 'object' ? (ex as Record<string, unknown>).equipment_id : null);
 
   // A log points at a workout template and, per exercise, at an exercise and a piece of
   // equipment. Each id is kept only when the user may reference it: their own record, or one
@@ -307,8 +308,8 @@ export async function createWorkoutLog(
   // from a public one can still hold its author's ids, which must not stop it being logged.
   const [templateRef, exerciseRefs, equipmentRefs] = await Promise.all([
     checkOwned(db, userId, 'workout_templates', template_id, { allowPublic: true }),
-    ownedIds(db, userId, 'exercises', idsOf('exercise_id'), { allowPublic: true }),
-    ownedIds(db, userId, 'equipment', idsOf('equipment_id'), { allowPublic: true }),
+    ownedIds(db, userId, 'exercises', referencedExerciseIds(exerciseList), { allowPublic: true }),
+    ownedIds(db, userId, 'equipment', equipmentIds, { allowPublic: true }),
   ]);
   if (templateRef.failed || exerciseRefs.failed || equipmentRefs.failed) {
     return fail(500, 'Could not save the workout');
@@ -359,45 +360,20 @@ export async function createWorkoutLog(
   const logId = (log as { id: string }).id;
 
   if (exerciseList.length > 0) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const rows = exerciseList.map((ex: any, i: number) => ({
+    // Column rules are shared with the edit route: lib/workouts/exercise-rows.ts.
+    const refs = { exercises: exerciseRefs, equipment: equipmentRefs };
+    const rows = exerciseList.map((ex, i) => ({
+      ...logExerciseColumns(ex, refs),
       log_id: logId,
-      name: ex.name,
-      exercise_id: exerciseRefs.has(ex.exercise_id) ? ex.exercise_id : null,
-      sets_completed: ex.sets_completed ?? null,
-      reps_completed: ex.reps_completed ?? null,
-      weight_lbs: ex.weight_lbs ? Number(ex.weight_lbs) : null,
-      duration_sec: ex.duration_sec ? Number(ex.duration_sec) : null,
-      rest_sec: ex.rest_sec ?? 60,
       sort_order: i,
-      notes: ex.notes ?? null,
-      equipment_id: equipmentRefs.has(ex.equipment_id) ? ex.equipment_id : null,
-      is_circuit: ex.is_circuit ?? false,
-      is_negative: ex.is_negative ?? false,
-      is_isometric: ex.is_isometric ?? false,
-      to_failure: ex.to_failure ?? false,
-      is_superset: ex.is_superset ?? false,
-      superset_group: ex.superset_group ?? null,
-      is_balance: ex.is_balance ?? false,
-      is_unilateral: ex.is_unilateral ?? false,
-      percent_of_max: ex.percent_of_max ?? null,
-      rpe: ex.rpe ?? null,
-      tempo: ex.tempo || null,
-      distance_miles: ex.distance_miles ?? null,
-      hold_sec: ex.hold_sec ?? null,
-      phase: ex.phase || null,
-      side: ex.side || null,
-      feeling: ex.feeling ? Number(ex.feeling) : null,
-      is_bodyweight: ex.is_bodyweight ?? false,
-      is_timed: ex.is_timed ?? false,
-      per_side: ex.per_side ?? false,
     }));
 
-    await db.from('workout_log_exercises').insert(rows);
+    const insertError = await insertChildRows(db, 'workout_log_exercises', rows);
+    if (insertError) return fail(500, 'The workout was saved, but its exercises were not. Open it and add them again.');
 
     // Bump use_count on the referenced exercises. Only ids that passed the check above are
     // left in `rows`, so no other user's private exercise is read or counted.
-    const exerciseIds = [...new Set(rows.map((r) => r.exercise_id).filter(Boolean) as string[])];
+    const exerciseIds = [...new Set(rows.map((r) => (r as { exercise_id?: unknown }).exercise_id).filter(Boolean) as string[])];
     for (const eid of exerciseIds) {
       const { data: exRow } = await db.from('exercises').select('use_count').eq('id', eid).maybeSingle();
       if (exRow) {

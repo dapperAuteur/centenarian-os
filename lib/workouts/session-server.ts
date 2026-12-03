@@ -1,0 +1,596 @@
+// lib/workouts/session-server.ts
+// Database work for per-set workout sessions. The routes under
+// app/api/workouts/logs and app/api/workouts/history stay thin and call these.
+//
+// Every function takes the id of the user whose workouts are read or written
+// and filters by it: the routes use the service-role client, which bypasses
+// row-level security.
+
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { checkOwned, ownedIds, isUuid } from '@/lib/auth/ownership';
+import { insertChildRows, logExerciseColumns, referencedExerciseIds } from './exercise-rows';
+import { rollupSets, type WeightUnit } from './prescription';
+import {
+  exerciseHistory,
+  findLastSession,
+  historyPoint,
+  parseSetInput,
+  sameExercise,
+  templateRowToLogInput,
+  weeklyTotals,
+  MAX_SETS_PER_EXERCISE,
+  type HistoryPoint,
+  type LastSession,
+  type LoggedSet,
+  type PriorExercise,
+  type WeekTotal,
+} from './session-shape';
+
+type Row = Record<string, unknown>;
+
+export type Outcome<T> = { ok: true; value: T } | { ok: false; status: 400 | 404 | 409 | 500; error: string; code?: string };
+
+const fail = <T>(status: 400 | 404 | 409 | 500, error: string, code?: string): Outcome<T> => ({ ok: false, status, error, code });
+
+export const NOT_READY_MESSAGE =
+  'Per-set logging is not switched on yet: its database update (migration 235) has not been applied. You can still log this workout with Quick Log.';
+
+const ID_CHUNK = 100;
+/** How many of the most recent workouts "last time" looks back through. */
+const LAST_TIME_LOOKBACK = 200;
+/** Most workouts a history graph reads. */
+const HISTORY_LOG_LIMIT = 1000;
+
+function chunks<T>(items: readonly T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+/** True once migration 235 is applied. */
+export async function perSetReady(db: SupabaseClient): Promise<boolean> {
+  const { error } = await db.from('workout_log_sets').select('id').limit(1);
+  return !error;
+}
+
+export async function loadWeightUnit(db: SupabaseClient, userId: string): Promise<WeightUnit> {
+  // Before migration 235 the column does not exist: the read fails and pounds is used.
+  const { data } = await db.from('profiles').select('weight_unit').eq('id', userId).maybeSingle();
+  return (data as { weight_unit?: string } | null)?.weight_unit === 'kg' ? 'kg' : 'lb';
+}
+
+export async function saveWeightUnit(db: SupabaseClient, userId: string, unit: unknown): Promise<Outcome<{ weight_unit: WeightUnit }>> {
+  if (unit !== 'lb' && unit !== 'kg') return fail(400, 'Choose pounds (lb) or kilograms (kg).');
+  const { error } = await db.from('profiles').update({ weight_unit: unit }).eq('id', userId);
+  if (error) return fail(409, NOT_READY_MESSAGE, 'per_set_not_ready');
+  return { ok: true, value: { weight_unit: unit } };
+}
+
+// ── Starting a session ──────────────────────────────────────────────────────────
+
+/**
+ * Creates a workout log that is in progress: started now, nothing marked done.
+ * From a template, each of its exercises becomes a logged exercise carrying the
+ * plan (ranges, technique, substitutions, planned sets).
+ */
+export async function startSession(
+  db: SupabaseClient,
+  userId: string,
+  input: { template_id?: unknown; name?: unknown; date?: unknown },
+): Promise<Outcome<{ id: string }>> {
+  if (!(await perSetReady(db))) return fail(409, NOT_READY_MESSAGE, 'per_set_not_ready');
+
+  let template: Row | null = null;
+  if (input.template_id != null && input.template_id !== '') {
+    const allowed = await checkOwned(db, userId, 'workout_templates', input.template_id, { allowPublic: true });
+    if (allowed.failed) return fail(500, 'Could not start the workout');
+    if (!allowed.allowed) return fail(404, 'That workout template was not found.');
+    const { data, error } = await db
+      .from('workout_templates')
+      .select('id, user_id, name, purpose, use_count, workout_template_exercises(*)')
+      .eq('id', input.template_id as string)
+      .maybeSingle();
+    if (error) return fail(500, 'Could not start the workout');
+    template = data as Row | null;
+    if (!template) return fail(404, 'That workout template was not found.');
+  }
+
+  const name = (typeof input.name === 'string' && input.name.trim()) || (template?.name as string | undefined) || 'Workout';
+  const date = typeof input.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(input.date)
+    ? input.date
+    : new Date().toISOString().slice(0, 10);
+
+  const templateRows = ((template?.workout_template_exercises as Row[] | undefined) ?? [])
+    .slice()
+    .sort((a, b) => Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0));
+  const inputs = templateRows.map(templateRowToLogInput);
+
+  // A public template can hold its author's exercise and equipment ids. Each is
+  // kept only when this user may reference it, as when logging a workout.
+  const [exerciseRefs, equipmentRefs] = await Promise.all([
+    ownedIds(db, userId, 'exercises', referencedExerciseIds(inputs), { allowPublic: true }),
+    ownedIds(db, userId, 'equipment', inputs.map((i) => i.equipment_id), { allowPublic: true }),
+  ]);
+  if (exerciseRefs.failed || equipmentRefs.failed) return fail(500, 'Could not start the workout');
+
+  const { data: log, error: logError } = await db
+    .from('workout_logs')
+    .insert({
+      user_id: userId,
+      template_id: template ? (template.id as string) : null,
+      name: name.slice(0, 200),
+      date,
+      started_at: new Date().toISOString(),
+      purpose: Array.isArray(template?.purpose) ? template.purpose : [],
+    })
+    .select('id')
+    .maybeSingle();
+  if (logError || !log) return fail(500, 'Could not start the workout');
+  const logId = (log as { id: string }).id;
+
+  if (inputs.length > 0) {
+    const refs = { exercises: exerciseRefs, equipment: equipmentRefs };
+    const ownTemplate = template?.user_id === userId;
+    const rows = inputs.map((ex, i) => ({
+      ...logExerciseColumns(ex, refs),
+      // The link back to the plan is kept only for the user's own template.
+      template_exercise_id: ownTemplate ? (templateRows[i].id as string) : null,
+      log_id: logId,
+      sort_order: i,
+    }));
+    const insertError = await insertChildRows(db, 'workout_log_exercises', rows);
+    if (insertError) {
+      await db.from('workout_logs').delete().eq('id', logId).eq('user_id', userId);
+      return fail(500, 'Could not start the workout');
+    }
+  }
+
+  if (template && template.user_id === userId) {
+    await db
+      .from('workout_templates')
+      .update({ use_count: Number(template.use_count ?? 0) + 1 })
+      .eq('id', template.id as string)
+      .eq('user_id', userId);
+  }
+  return { ok: true, value: { id: logId } };
+}
+
+// ── Reading earlier workouts ────────────────────────────────────────────────────
+
+interface LogRef {
+  id: string;
+  name: string;
+  date: string;
+  started_at: string | null;
+}
+
+async function loadLogRefs(
+  db: SupabaseClient,
+  userId: string,
+  options: { onOrBefore?: string; onOrAfter?: string; excludeId?: string; limit: number },
+): Promise<LogRef[]> {
+  let query = db
+    .from('workout_logs')
+    .select('id, name, date, started_at')
+    .eq('user_id', userId)
+    .order('date', { ascending: false })
+    .order('started_at', { ascending: false, nullsFirst: false })
+    .limit(options.limit);
+  if (options.onOrBefore) query = query.lte('date', options.onOrBefore);
+  if (options.onOrAfter) query = query.gte('date', options.onOrAfter);
+  if (options.excludeId) query = query.neq('id', options.excludeId);
+  const { data } = await query;
+  return (data ?? []) as LogRef[];
+}
+
+const EXERCISE_COLUMNS = 'id, log_id, name, exercise_id, sets_completed, reps_completed, weight_lbs';
+
+/**
+ * The logged exercises in the given workouts that match by library exercise or
+ * by name (all of them when neither list is given), each with its sets.
+ */
+async function loadPriors(
+  db: SupabaseClient,
+  logs: readonly LogRef[],
+  match?: { exerciseIds: readonly string[]; names: readonly string[] },
+): Promise<PriorExercise[]> {
+  const byLog = new Map(logs.map((l) => [l.id, l]));
+  const found = new Map<string, Row>();
+
+  for (const group of chunks(logs.map((l) => l.id), ID_CHUNK)) {
+    const queries = [];
+    if (!match) {
+      queries.push(db.from('workout_log_exercises').select(EXERCISE_COLUMNS).in('log_id', group));
+    } else {
+      if (match.exerciseIds.length > 0) {
+        queries.push(db.from('workout_log_exercises').select(EXERCISE_COLUMNS).in('log_id', group).in('exercise_id', match.exerciseIds));
+      }
+      if (match.names.length > 0) {
+        queries.push(db.from('workout_log_exercises').select(EXERCISE_COLUMNS).in('log_id', group).in('name', match.names));
+      }
+    }
+    for (const { data } of await Promise.all(queries)) {
+      for (const row of (data ?? []) as Row[]) found.set(row.id as string, row);
+    }
+  }
+
+  const setsByExercise = new Map<string, LoggedSet[]>();
+  for (const group of chunks([...found.keys()], ID_CHUNK)) {
+    // Fails before migration 235: every workout then reads as logged in one line.
+    const { data } = await db
+      .from('workout_log_sets')
+      .select('log_exercise_id, kind, set_number, weight, weight_unit, reps, rpe, extra_reps, duration_sec')
+      .in('log_exercise_id', group);
+    for (const set of (data ?? []) as (LoggedSet & { log_exercise_id: string })[]) {
+      const list = setsByExercise.get(set.log_exercise_id) ?? [];
+      list.push({
+        kind: set.kind,
+        set_number: set.set_number,
+        weight: set.weight == null ? null : Number(set.weight),
+        weight_unit: set.weight_unit,
+        reps: set.reps,
+        rpe: set.rpe == null ? null : Number(set.rpe),
+        extra_reps: set.extra_reps ?? null,
+        duration_sec: set.duration_sec ?? null,
+      });
+      setsByExercise.set(set.log_exercise_id, list);
+    }
+  }
+
+  return [...found.values()].map((row) => {
+    const log = byLog.get(row.log_id as string)!;
+    return {
+      log_exercise_id: row.id as string,
+      log_id: log.id,
+      log_name: log.name,
+      date: log.date,
+      started_at: log.started_at,
+      name: row.name as string,
+      exercise_id: (row.exercise_id as string | null) ?? null,
+      sets_completed: (row.sets_completed as number | null) ?? null,
+      reps_completed: (row.reps_completed as number | null) ?? null,
+      weight_lbs: row.weight_lbs == null ? null : Number(row.weight_lbs),
+      sets: setsByExercise.get(row.id as string) ?? [],
+    };
+  });
+}
+
+// ── The session view ────────────────────────────────────────────────────────────
+
+export interface SessionExercise extends Row {
+  id: string;
+  name: string;
+  exercise_id: string | null;
+  sets: Row[];
+  last: LastSession | null;
+  plan_notes: string | null;
+  target_weight_lbs: number | null;
+}
+
+export interface SessionView {
+  log: Row;
+  unit: WeightUnit;
+  exercises: SessionExercise[];
+}
+
+/** One workout with its exercises, their sets, and what was done last time. */
+export async function loadSession(db: SupabaseClient, userId: string, logId: string): Promise<Outcome<SessionView>> {
+  if (!isUuid(logId)) return fail(404, 'Workout not found.');
+  const { data: log, error } = await db.from('workout_logs').select('*').eq('id', logId).eq('user_id', userId).maybeSingle();
+  if (error) return fail(500, 'Could not load the workout');
+  if (!log) return fail(404, 'Workout not found.');
+  if (!(await perSetReady(db))) return fail(409, NOT_READY_MESSAGE, 'per_set_not_ready');
+
+  const { data: rowData, error: rowError } = await db
+    .from('workout_log_exercises')
+    .select('*, exercises(video_url, media_url, instructions, form_cues)')
+    .eq('log_id', logId)
+    .order('sort_order', { ascending: true });
+  if (rowError) return fail(500, 'Could not load the workout');
+  const rows = (rowData ?? []) as Row[];
+  const rowIds = rows.map((r) => r.id as string);
+
+  const setsByRow = new Map<string, Row[]>();
+  for (const group of chunks(rowIds, ID_CHUNK)) {
+    const { data } = await db
+      .from('workout_log_sets')
+      .select('*')
+      .in('log_exercise_id', group)
+      .order('set_number', { ascending: true });
+    for (const set of (data ?? []) as Row[]) {
+      const key = set.log_exercise_id as string;
+      setsByRow.set(key, [...(setsByRow.get(key) ?? []), set]);
+    }
+  }
+
+  // The plan's note and starting weight, from the user's own template row.
+  const templateRowIds = rows.map((r) => r.template_exercise_id).filter(isUuid);
+  const plan = new Map<string, Row>();
+  if (templateRowIds.length > 0) {
+    const { data } = await db
+      .from('workout_template_exercises')
+      .select('id, notes, weight_lbs, workout_templates!inner(user_id)')
+      .in('id', templateRowIds)
+      .eq('workout_templates.user_id', userId);
+    for (const row of (data ?? []) as Row[]) plan.set(row.id as string, row);
+  }
+
+  // Last time: walk back through earlier workouts, newest first, until every
+  // exercise has a match or the lookback runs out.
+  const exerciseIds = [...new Set(rows.map((r) => r.exercise_id).filter(isUuid))];
+  const names = [...new Set(rows.map((r) => String(r.name ?? '')).filter(Boolean))];
+  const earlier = await loadLogRefs(db, userId, {
+    onOrBefore: (log as Row).date as string,
+    excludeId: logId,
+    limit: LAST_TIME_LOOKBACK,
+  });
+  const lastByRow = new Map<string, LastSession>();
+  for (const group of chunks(earlier, ID_CHUNK)) {
+    const priors = await loadPriors(db, group, { exerciseIds, names });
+    for (const row of rows) {
+      if (lastByRow.has(row.id as string)) continue;
+      const last = findLastSession({ name: String(row.name ?? ''), exercise_id: (row.exercise_id as string | null) ?? null }, priors);
+      if (last) lastByRow.set(row.id as string, last);
+    }
+    if (lastByRow.size === rows.length) break;
+  }
+
+  const unit = await loadWeightUnit(db, userId);
+  return {
+    ok: true,
+    value: {
+      log: log as Row,
+      unit,
+      exercises: rows.map((row) => {
+        const planRow = isUuid(row.template_exercise_id) ? plan.get(row.template_exercise_id) : undefined;
+        return {
+          ...row,
+          id: row.id as string,
+          name: String(row.name ?? ''),
+          exercise_id: (row.exercise_id as string | null) ?? null,
+          sets: setsByRow.get(row.id as string) ?? [],
+          last: lastByRow.get(row.id as string) ?? null,
+          plan_notes: (planRow?.notes as string | null) ?? null,
+          target_weight_lbs: planRow?.weight_lbs == null ? null : Number(planRow.weight_lbs),
+        };
+      }),
+    },
+  };
+}
+
+// ── Sets ────────────────────────────────────────────────────────────────────────
+
+/** The logged exercise, when it belongs to this workout of this user. */
+async function ownedLogExercise(db: SupabaseClient, userId: string, logId: string, rowId: unknown): Promise<Row | null | 'failed'> {
+  if (!isUuid(logId) || !isUuid(rowId)) return null;
+  const { data, error } = await db
+    .from('workout_log_exercises')
+    .select('*, workout_logs!inner(user_id)')
+    .eq('id', rowId)
+    .eq('log_id', logId)
+    .eq('workout_logs.user_id', userId)
+    .maybeSingle();
+  if (error) return 'failed';
+  return (data as Row | null) ?? null;
+}
+
+/** Rewrites the one-line summary of a logged exercise from its sets. */
+async function refreshSummary(db: SupabaseClient, logExerciseId: string): Promise<Row> {
+  const { data } = await db
+    .from('workout_log_sets')
+    .select('kind, weight, weight_unit, reps')
+    .eq('log_exercise_id', logExerciseId);
+  const sets = ((data ?? []) as Row[]).map((s) => ({
+    kind: s.kind as 'warmup' | 'working',
+    weight: s.weight == null ? null : Number(s.weight),
+    weight_unit: s.weight_unit as WeightUnit,
+    reps: (s.reps as number | null) ?? null,
+  }));
+  const summary = rollupSets(sets);
+  await db.from('workout_log_exercises').update(summary).eq('id', logExerciseId);
+  return summary;
+}
+
+/**
+ * Saves one set. The same exercise, kind and set number always lands on the
+ * same row, so a retry or an offline replay cannot double a set.
+ */
+export async function saveSet(db: SupabaseClient, userId: string, logId: string, body: unknown): Promise<Outcome<{ set: Row; summary: Row }>> {
+  const parsed = parseSetInput(body);
+  if (!parsed.ok) return fail(400, parsed.error);
+  const owner = await ownedLogExercise(db, userId, logId, parsed.value.log_exercise_id);
+  if (owner === 'failed') return fail(500, 'Could not save the set');
+  if (!owner) return fail(404, 'That exercise is not part of this workout. Reload and try again.');
+
+  const { data, error } = await db
+    .from('workout_log_sets')
+    .upsert({ ...parsed.value, user_id: userId }, { onConflict: 'log_exercise_id,kind,set_number' })
+    .select('*')
+    .maybeSingle();
+  if (error || !data) {
+    return (await perSetReady(db)) ? fail(500, 'Could not save the set') : fail(409, NOT_READY_MESSAGE, 'per_set_not_ready');
+  }
+  const summary = await refreshSummary(db, parsed.value.log_exercise_id);
+  return { ok: true, value: { set: data as Row, summary } };
+}
+
+export async function deleteSet(
+  db: SupabaseClient,
+  userId: string,
+  logId: string,
+  target: { log_exercise_id: unknown; kind: unknown; set_number: unknown },
+): Promise<Outcome<{ summary: Row }>> {
+  const owner = await ownedLogExercise(db, userId, logId, target.log_exercise_id);
+  if (owner === 'failed') return fail(500, 'Could not remove the set');
+  if (!owner) return fail(404, 'That exercise is not part of this workout. Reload and try again.');
+  const kind = target.kind === 'warmup' ? 'warmup' : 'working';
+  const setNumber = Number(target.set_number);
+  if (!Number.isInteger(setNumber) || setNumber < 1 || setNumber > MAX_SETS_PER_EXERCISE) {
+    return fail(400, 'Choose the set to remove.');
+  }
+  const { error } = await db
+    .from('workout_log_sets')
+    .delete()
+    .eq('log_exercise_id', owner.id as string)
+    .eq('user_id', userId)
+    .eq('kind', kind)
+    .eq('set_number', setNumber);
+  if (error) return fail(500, 'Could not remove the set');
+  return { ok: true, value: { summary: await refreshSummary(db, owner.id as string) } };
+}
+
+// ── Exercises within a session ──────────────────────────────────────────────────
+
+/** Adds an exercise to the end of a workout in progress. */
+export async function addSessionExercise(db: SupabaseClient, userId: string, logId: string, body: unknown): Promise<Outcome<{ id: string }>> {
+  const owned = await checkOwned(db, userId, 'workout_logs', logId);
+  if (owned.failed) return fail(500, 'Could not add the exercise');
+  if (!owned.allowed) return fail(404, 'Workout not found.');
+  const input = (body && typeof body === 'object' ? body : {}) as Row;
+  const name = typeof input.name === 'string' ? input.name.trim().slice(0, 120) : '';
+  if (!name) return fail(400, 'Choose or type an exercise name.');
+
+  const [exerciseRefs, equipmentRefs] = await Promise.all([
+    ownedIds(db, userId, 'exercises', referencedExerciseIds([input]), { allowPublic: true }),
+    ownedIds(db, userId, 'equipment', [input.equipment_id], { allowPublic: true }),
+  ]);
+  if (exerciseRefs.failed || equipmentRefs.failed) return fail(500, 'Could not add the exercise');
+
+  const { data: lastRow } = await db
+    .from('workout_log_exercises')
+    .select('sort_order')
+    .eq('log_id', logId)
+    .order('sort_order', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const sortOrder = lastRow ? Number((lastRow as Row).sort_order ?? 0) + 1 : 0;
+
+  const columns = logExerciseColumns(
+    { ...input, name, substitutions: input.substitutions ?? [], sets_planned: input.sets_planned ?? 3 },
+    { exercises: exerciseRefs, equipment: equipmentRefs },
+  );
+  const { data, error } = await db
+    .from('workout_log_exercises')
+    .insert({ ...columns, sets_completed: null, reps_completed: null, weight_lbs: null, log_id: logId, sort_order: sortOrder })
+    .select('id')
+    .maybeSingle();
+  if (error || !data) {
+    return (await perSetReady(db)) ? fail(500, 'Could not add the exercise') : fail(409, NOT_READY_MESSAGE, 'per_set_not_ready');
+  }
+  return { ok: true, value: { id: (data as { id: string }).id } };
+}
+
+/**
+ * Changes one exercise of a workout: the planned set count, the note, or a swap
+ * to another exercise. A swap remembers what the plan asked for; swapping back
+ * to it clears that.
+ */
+export async function updateSessionExercise(db: SupabaseClient, userId: string, logId: string, rowId: string, body: unknown): Promise<Outcome<{ id: string }>> {
+  const row = await ownedLogExercise(db, userId, logId, rowId);
+  if (row === 'failed') return fail(500, 'Could not save the change');
+  if (!row) return fail(404, 'That exercise is not part of this workout. Reload and try again.');
+  const input = (body && typeof body === 'object' ? body : {}) as Row;
+  const updates: Row = {};
+
+  if (input.sets_planned !== undefined) {
+    const planned = Number(input.sets_planned);
+    if (!Number.isInteger(planned) || planned < 0 || planned > MAX_SETS_PER_EXERCISE) {
+      return fail(400, `Planned sets must be between 0 and ${MAX_SETS_PER_EXERCISE}.`);
+    }
+    updates.sets_planned = planned;
+  }
+  if (input.notes !== undefined) {
+    updates.notes = typeof input.notes === 'string' && input.notes.trim() ? input.notes.trim().slice(0, 1000) : null;
+  }
+  if (input.swap_to !== undefined) {
+    const swap = (input.swap_to && typeof input.swap_to === 'object' ? input.swap_to : {}) as Row;
+    const name = typeof swap.name === 'string' ? swap.name.trim().slice(0, 120) : '';
+    if (!name) return fail(400, 'Choose the exercise to swap in.');
+    const refs = await ownedIds(db, userId, 'exercises', [swap.exercise_id], { allowPublic: true });
+    if (refs.failed) return fail(500, 'Could not save the change');
+    const planned = (row.substituted_for as string | null) ?? (row.name as string);
+    updates.name = name;
+    updates.exercise_id = refs.has(swap.exercise_id) ? swap.exercise_id : null;
+    updates.substituted_for = name.toLowerCase() === planned.trim().toLowerCase() ? null : planned;
+  }
+  if (Object.keys(updates).length === 0) return fail(400, 'Nothing to change.');
+
+  const { error } = await db.from('workout_log_exercises').update(updates).eq('id', row.id as string);
+  if (error) return fail(500, 'Could not save the change');
+  return { ok: true, value: { id: row.id as string } };
+}
+
+/** Removes an exercise, and its sets, from a workout. */
+export async function removeSessionExercise(db: SupabaseClient, userId: string, logId: string, rowId: string): Promise<Outcome<{ id: string }>> {
+  const row = await ownedLogExercise(db, userId, logId, rowId);
+  if (row === 'failed') return fail(500, 'Could not remove the exercise');
+  if (!row) return fail(404, 'That exercise is not part of this workout. Reload and try again.');
+  const { error } = await db.from('workout_log_exercises').delete().eq('id', row.id as string);
+  if (error) return fail(500, 'Could not remove the exercise');
+  return { ok: true, value: { id: row.id as string } };
+}
+
+// ── History ─────────────────────────────────────────────────────────────────────
+
+export interface ExerciseOption {
+  key: string;
+  name: string;
+  exercise_id: string | null;
+  sessions: number;
+  last_date: string;
+}
+
+export interface HistorySummary {
+  unit: WeightUnit;
+  weeks: WeekTotal[];
+  exercises: ExerciseOption[];
+}
+
+/** Weekly totals and the list of exercises done, over the last `weeks` weeks. */
+export async function loadHistorySummary(db: SupabaseClient, userId: string, weeks: number, today: string): Promise<HistorySummary> {
+  const unit = await loadWeightUnit(db, userId);
+  const from = new Date(`${today}T00:00:00Z`);
+  from.setUTCDate(from.getUTCDate() - 7 * weeks);
+  const logs = await loadLogRefs(db, userId, { onOrAfter: from.toISOString().slice(0, 10), onOrBefore: today, limit: HISTORY_LOG_LIMIT });
+  const priors = await loadPriors(db, logs);
+
+  const points: HistoryPoint[] = [];
+  const options = new Map<string, ExerciseOption & { logs: Set<string> }>();
+  for (const prior of priors) {
+    const point = historyPoint(prior, unit);
+    if (!point) continue;
+    points.push(point);
+    const key = prior.exercise_id ?? `name:${prior.name.trim().toLowerCase()}`;
+    const option = options.get(key) ?? { key, name: prior.name, exercise_id: prior.exercise_id, sessions: 0, last_date: prior.date, logs: new Set<string>() };
+    option.logs.add(prior.log_id);
+    if (prior.date >= option.last_date) {
+      option.last_date = prior.date;
+      option.name = prior.name;
+    }
+    options.set(key, option);
+  }
+  return {
+    unit,
+    weeks: weeklyTotals(points, weeks, today),
+    exercises: [...options.values()]
+      .map(({ logs: seen, ...option }) => ({ ...option, sessions: seen.size }))
+      .sort((a, b) => b.sessions - a.sessions || a.name.localeCompare(b.name)),
+  };
+}
+
+/** Every recorded session of one exercise, oldest first. */
+export async function loadExerciseHistory(
+  db: SupabaseClient,
+  userId: string,
+  exercise: { exercise_id?: string | null; name?: string | null },
+): Promise<{ unit: WeightUnit; points: HistoryPoint[] }> {
+  const unit = await loadWeightUnit(db, userId);
+  const logs = await loadLogRefs(db, userId, { limit: HISTORY_LOG_LIMIT });
+  const exerciseIds = isUuid(exercise.exercise_id) ? [exercise.exercise_id] : [];
+  const names = exercise.name?.trim() ? [exercise.name.trim()] : [];
+  if (exerciseIds.length === 0 && names.length === 0) return { unit, points: [] };
+  const priors = await loadPriors(db, logs, { exerciseIds, names });
+  const target = { name: names[0] ?? '', exercise_id: exerciseIds[0] ?? null };
+  // The same matching rule as "last time": by library exercise when both have one.
+  return { unit, points: exerciseHistory(priors.filter((prior) => sameExercise(target, prior)), unit) };
+}
