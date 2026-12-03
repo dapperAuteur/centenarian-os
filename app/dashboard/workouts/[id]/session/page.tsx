@@ -350,6 +350,7 @@ export default function WorkoutSessionPage() {
           exercise={ex}
           unit={unit}
           position={i + 1}
+          progressionPercent={state.session.progression_percent ?? 10}
           onSaveSet={handleSaveSet}
           onRemoveSet={handleRemoveSet}
           onChange={handleChangeExercise}

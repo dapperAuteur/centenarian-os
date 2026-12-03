@@ -61,7 +61,17 @@ interface Template {
   use_count: number;
   purpose?: string[];
   visibility?: 'public' | 'private';
+  /** Set when the template belongs to a program: it is listed under the program. */
+  program_id?: string | null;
   workout_template_exercises: Exercise[];
+}
+
+interface ProgramSummary {
+  id: string;
+  name: string;
+  done: number;
+  next_day_id: string | null;
+  days: { id: string; week_number: number; day_number: number; label: string | null; template_name: string | null }[];
 }
 
 interface LogExercise {
@@ -116,7 +126,10 @@ const isInProgress = (log: WorkoutLog) => isSetBySet(log) && !!log.started_at &&
 export default function WorkoutsPage() {
   useTrackPageView('workouts', '/dashboard/workouts');
   const router = useRouter();
-  const [templates, setTemplates] = useState<Template[]>([]);
+  const [allTemplates, setTemplates] = useState<Template[]>([]);
+  // A program's templates are reached through the program.
+  const templates = allTemplates.filter((t) => !t.program_id);
+  const [programs, setPrograms] = useState<ProgramSummary[]>([]);
   const [logs, setLogs] = useState<WorkoutLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<'templates' | 'history'>('templates');
@@ -160,11 +173,13 @@ export default function WorkoutsPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [tmplRes, logsRes] = await Promise.all([
+      const [tmplRes, logsRes, programsRes] = await Promise.all([
         offlineFetch('/api/workouts'),
         offlineFetch(logsUrl(0)),
+        offlineFetch('/api/workouts/programs').catch(() => null),
       ]);
       if (tmplRes.ok) setTemplates(await tmplRes.json());
+      if (programsRes?.ok) setPrograms((await programsRes.json()).programs ?? []);
       if (logsRes.ok) {
         const page = await logsRes.json();
         setLogs(page);
@@ -398,6 +413,47 @@ export default function WorkoutsPage() {
             </div>
             <span className="text-xs font-bold bg-indigo-600 px-2 py-0.5 rounded-full shrink-0">v1.1</span>
           </Link>
+
+          {/* Programs: multi-week schedules of workouts */}
+          <section aria-labelledby="programs-heading" className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <h2 id="programs-heading" className="text-sm font-semibold text-gray-900">Programs</h2>
+              <Link
+                href="/dashboard/workouts/import-file"
+                className="min-h-11 inline-flex items-center gap-1.5 px-3 text-sm font-medium text-sky-700 hover:text-sky-800"
+              >
+                <Upload className="w-4 h-4" aria-hidden="true" /> Import a program
+              </Link>
+            </div>
+            {programs.length === 0 ? (
+              <p className="text-sm text-gray-600 bg-white border border-dashed border-gray-300 rounded-2xl px-4 py-3">
+                No programs yet. A program schedules workouts by week and day and shows what comes next. Import one from a
+                program file.
+              </p>
+            ) : (
+              programs.map((p) => {
+                const next = p.days.find((d) => d.id === p.next_day_id);
+                return (
+                  <Link
+                    key={p.id}
+                    href={`/dashboard/workouts/programs/${p.id}`}
+                    className="block bg-white border border-gray-200 rounded-2xl p-4 hover:border-gray-300 transition"
+                  >
+                    <p className="text-sm font-semibold text-gray-900">{p.name}</p>
+                    <p className="text-xs text-gray-600 mt-0.5">
+                      {p.done} of {p.days.length} days done
+                      {next ? ` · Up next: week ${next.week_number}, day ${next.day_number}${next.label || next.template_name ? `, ${next.label || next.template_name}` : ''}` : ' · Finished'}
+                    </p>
+                    <div className="mt-2 h-1.5 rounded-full bg-gray-200 overflow-hidden" aria-hidden="true">
+                      <div className="h-full bg-sky-600" style={{ width: `${p.days.length ? (p.done / p.days.length) * 100 : 0}%` }} />
+                    </div>
+                  </Link>
+                );
+              })
+            )}
+          </section>
+
+          <h2 className="text-sm font-semibold text-gray-900 pt-2">Templates</h2>
 
           {templates.length === 0 && (
             <div className="text-center py-12">

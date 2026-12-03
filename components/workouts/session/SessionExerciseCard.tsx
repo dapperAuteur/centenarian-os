@@ -14,6 +14,8 @@ import SetRow from './SetRow';
 import type { SaveResult, SessionExerciseView, SetEntry, SetView } from './types';
 
 interface Props {
+  /** Percent more weight or reps for the suggestion (the program's rule). */
+  progressionPercent?: number;
   exercise: SessionExerciseView;
   unit: WeightUnit;
   position: number;
@@ -31,7 +33,7 @@ const shortDate = (date: string) => DAY.format(new Date(`${date.slice(0, 10)}T12
 const EXTENDED_TECHNIQUES = new Set(['failure_partials', 'myo_reps', 'drop_set', 'rest_pause']);
 
 export default function SessionExerciseCard({
-  exercise, unit, position, onSaveSet, onRemoveSet, onChange, onRemove, onShowHistory,
+  exercise, unit, position, progressionPercent = 10, onSaveSet, onRemoveSet, onChange, onRemove, onShowHistory,
 }: Props) {
   const [warmupRows, setWarmupRows] = useState(0);
   const [panel, setPanel] = useState<'none' | 'swap' | 'remove' | 'how'>('none');
@@ -52,7 +54,7 @@ export default function SessionExerciseCard({
   // plan's starting weight when the template gives one.
   const suggestion = exercise.is_timed
     ? null
-    : suggestNext({ lastSets: exercise.last?.sets ?? [], repsMin: exercise.reps_min, repsMax: exercise.reps_max, unit });
+    : suggestNext({ lastSets: exercise.last?.sets ?? [], repsMin: exercise.reps_min, repsMax: exercise.reps_max, unit, percent: progressionPercent });
   const planWeight =
     exercise.target_weight_lbs != null
       ? roundToStep(convertWeight(exercise.target_weight_lbs, 'lb', unit), 0.5)

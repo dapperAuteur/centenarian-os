@@ -50,6 +50,10 @@ export interface ImportExercise {
   is_timed: boolean;
   is_bodyweight: boolean;
   per_side: boolean;
+  /** Part of a circuit or superset (plan 74 will give these rounds of their own). */
+  is_circuit: boolean;
+  is_superset: boolean;
+  superset_group: number | null;
   tempo: string | null;
   phase: 'warmup' | 'working' | 'cooldown' | null;
 }
@@ -164,6 +168,9 @@ function parseExercise(raw: unknown, where: string, errors: string[]): ImportExe
     is_timed: raw.is_timed === true,
     is_bodyweight: raw.is_bodyweight === true,
     per_side: raw.per_side === true,
+    is_circuit: raw.is_circuit === true,
+    is_superset: raw.is_superset === true,
+    superset_group: field('superset_group', 1, 50),
     tempo: text(raw.tempo, 20),
     phase: phase && PHASES.has(phase) ? (phase as ImportExercise['phase']) : null,
   };

@@ -354,6 +354,8 @@ export interface SessionExercise extends Row {
 export interface SessionView {
   log: Row;
   unit: WeightUnit;
+  /** The suggested-next percent: the program's when the workout is a program day, else 10. */
+  progression_percent: number;
   exercises: SessionExercise[];
 }
 
@@ -414,11 +416,24 @@ export async function loadSession(db: SupabaseClient, userId: string, logId: str
   }
 
   const unit = await loadWeightUnit(db, userId);
+  let progressionPercent = 10;
+  const programDayId = (log as Row).program_day_id;
+  if (isUuid(programDayId)) {
+    const { data: day } = await db
+      .from('workout_program_days')
+      .select('workout_programs!inner(user_id, progression_percent)')
+      .eq('id', programDayId)
+      .eq('workout_programs.user_id', userId)
+      .maybeSingle();
+    const percent = Number((day as { workout_programs?: { progression_percent?: unknown } } | null)?.workout_programs?.progression_percent);
+    if (Number.isFinite(percent) && percent > 0) progressionPercent = percent;
+  }
   return {
     ok: true,
     value: {
       log: log as Row,
       unit,
+      progression_percent: progressionPercent,
       exercises: rows.map((row) => {
         const planRow = isUuid(row.template_exercise_id) ? plan.get(row.template_exercise_id) : undefined;
         return {
