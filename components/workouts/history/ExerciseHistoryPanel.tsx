@@ -17,6 +17,10 @@ interface Props {
   name: string;
   /** Only sessions on or after this date (YYYY-MM-DD). All of them when empty. */
   since?: string | null;
+  /** Only sessions on or before this date (YYYY-MM-DD). */
+  until?: string | null;
+  /** Points already loaded (one workout's sessions): no request is made. */
+  preloaded?: { unit: WeightUnit; points: HistoryPoint[] };
 }
 
 type State =
@@ -27,11 +31,13 @@ type State =
 const topSetText = (p: HistoryPoint, unit: WeightUnit) =>
   p.top_weight ? `${trimNumber(p.top_weight)} ${unit} × ${p.top_reps ?? 0}` : `${p.top_reps ?? 0} reps`;
 
-export default function ExerciseHistoryPanel({ exerciseId, name, since }: Props) {
-  const [state, setState] = useState<State>({ status: 'loading' });
+export default function ExerciseHistoryPanel({ exerciseId, name, since, until, preloaded }: Props) {
+  const [fetched, setState] = useState<State>({ status: 'loading' });
+  const state: State = preloaded ? { status: 'ready', ...preloaded } : fetched;
   const [showTable, setShowTable] = useState(false);
 
   useEffect(() => {
+    if (preloaded) return;
     let cancelled = false;
     const params = new URLSearchParams();
     if (exerciseId) params.set('exercise_id', exerciseId);
@@ -48,7 +54,7 @@ export default function ExerciseHistoryPanel({ exerciseId, name, since }: Props)
     return () => {
       cancelled = true;
     };
-  }, [exerciseId, name]);
+  }, [exerciseId, name, preloaded]);
 
   if (state.status === 'loading') {
     return <p role="status" className="text-sm text-gray-600 py-6 text-center">Loading history...</p>;
@@ -62,7 +68,7 @@ export default function ExerciseHistoryPanel({ exerciseId, name, since }: Props)
   }
 
   const { unit } = state;
-  const points = since ? state.points.filter((p) => p.date >= since) : state.points;
+  const points = state.points.filter((p) => (!since || p.date >= since) && (!until || p.date <= until));
   if (points.length === 0) {
     return (
       <p className="text-sm text-gray-600 py-6 text-center">

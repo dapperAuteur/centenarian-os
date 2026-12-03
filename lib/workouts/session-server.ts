@@ -17,13 +17,16 @@ import {
   parseSetInput,
   sameExercise,
   templateRowToLogInput,
-  weeklyTotals,
+  periodTotals,
+  sessionTotals,
   MAX_SETS_PER_EXERCISE,
   type HistoryPoint,
   type LastSession,
   type LoggedSet,
   type PriorExercise,
-  type WeekTotal,
+  type PeriodBucket,
+  type PeriodTotal,
+  type SessionTotal,
 } from './session-shape';
 
 type Row = Record<string, unknown>;
@@ -37,7 +40,7 @@ export const NOT_READY_MESSAGE =
 
 const ID_CHUNK = 100;
 /** Most workouts a history graph reads. */
-const HISTORY_LOG_LIMIT = 1000;
+const HISTORY_LOG_LIMIT = 10000;
 
 function chunks<T>(items: readonly T[], size: number): T[][] {
   const out: T[][] = [];
@@ -160,25 +163,51 @@ interface LogRef {
   name: string;
   date: string;
   started_at: string | null;
+  template_id?: string | null;
+  duration_min?: number | null;
+  overall_feeling?: number | null;
 }
+
+/** The most rows one PostgREST read returns; longer reads go page by page. */
+const PAGE = 1000;
 
 async function loadLogRefs(
   db: SupabaseClient,
   userId: string,
-  options: { onOrBefore?: string; onOrAfter?: string; excludeId?: string; limit: number },
+  options: { onOrBefore?: string; onOrAfter?: string; excludeId?: string; templateId?: string; limit: number },
 ): Promise<LogRef[]> {
-  let query = db
+  const out: LogRef[] = [];
+  for (let start = 0; start < options.limit; start += PAGE) {
+    let query = db
+      .from('workout_logs')
+      .select('id, name, date, started_at, template_id, duration_min, overall_feeling')
+      .eq('user_id', userId)
+      .order('date', { ascending: false })
+      .order('started_at', { ascending: false, nullsFirst: false })
+      .order('id', { ascending: true })
+      .range(start, Math.min(start + PAGE, options.limit) - 1);
+    if (options.onOrBefore) query = query.lte('date', options.onOrBefore);
+    if (options.onOrAfter) query = query.gte('date', options.onOrAfter);
+    if (options.excludeId) query = query.neq('id', options.excludeId);
+    if (options.templateId) query = query.eq('template_id', options.templateId);
+    const { data } = await query;
+    const page = (data ?? []) as LogRef[];
+    out.push(...page);
+    if (page.length < Math.min(PAGE, options.limit - start)) break;
+  }
+  return out;
+}
+
+/** The date of the user's first workout, for an all-time range. */
+async function firstWorkoutDate(db: SupabaseClient, userId: string): Promise<string | null> {
+  const { data } = await db
     .from('workout_logs')
-    .select('id, name, date, started_at')
+    .select('date')
     .eq('user_id', userId)
-    .order('date', { ascending: false })
-    .order('started_at', { ascending: false, nullsFirst: false })
-    .limit(options.limit);
-  if (options.onOrBefore) query = query.lte('date', options.onOrBefore);
-  if (options.onOrAfter) query = query.gte('date', options.onOrAfter);
-  if (options.excludeId) query = query.neq('id', options.excludeId);
-  const { data } = await query;
-  return (data ?? []) as LogRef[];
+    .order('date', { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  return (data as { date?: string } | null)?.date ?? null;
 }
 
 const EXERCISE_COLUMNS = 'id, log_id, name, exercise_id, sets_completed, reps_completed, weight_lbs';
@@ -575,18 +604,43 @@ export interface ExerciseOption {
   last_date: string;
 }
 
-export interface HistorySummary {
-  unit: WeightUnit;
-  weeks: WeekTotal[];
-  exercises: ExerciseOption[];
+export interface WorkoutOption {
+  /** The template's id, or "name:<name>" for workouts logged without a template. */
+  key: string;
+  name: string;
+  template_id: string | null;
+  sessions: number;
+  last_date: string;
 }
 
-/** Weekly totals and the list of exercises done, over the last `weeks` weeks. */
-export async function loadHistorySummary(db: SupabaseClient, userId: string, weeks: number, today: string): Promise<HistorySummary> {
+export interface HistorySummary {
+  unit: WeightUnit;
+  from: string;
+  to: string;
+  bucket: PeriodBucket;
+  periods: PeriodTotal[];
+  exercises: ExerciseOption[];
+  workouts: WorkoutOption[];
+}
+
+/** A YYYY-MM-DD string, or null. */
+const asDate = (value: unknown): string | null =>
+  typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null;
+
+/**
+ * Totals per week or month from `from` to `to`, and the exercises and
+ * workouts done in that time. With no `from`, the range starts at the
+ * user's first workout (all time).
+ */
+export async function loadHistorySummary(
+  db: SupabaseClient,
+  userId: string,
+  range: { from?: unknown; to: string },
+): Promise<HistorySummary> {
   const unit = await loadWeightUnit(db, userId);
-  const from = new Date(`${today}T00:00:00Z`);
-  from.setUTCDate(from.getUTCDate() - 7 * weeks);
-  const logs = await loadLogRefs(db, userId, { onOrAfter: from.toISOString().slice(0, 10), onOrBefore: today, limit: HISTORY_LOG_LIMIT });
+  const to = range.to;
+  const from = asDate(range.from) ?? (await firstWorkoutDate(db, userId)) ?? to;
+  const logs = await loadLogRefs(db, userId, { onOrAfter: from, onOrBefore: to, limit: HISTORY_LOG_LIMIT });
   const priors = await loadPriors(db, logs);
 
   const points: HistoryPoint[] = [];
@@ -604,12 +658,73 @@ export async function loadHistorySummary(db: SupabaseClient, userId: string, wee
     }
     options.set(key, option);
   }
+
+  // Workouts, grouped by template (or by name for ones logged without one).
+  const workouts = new Map<string, WorkoutOption>();
+  for (const log of logs) {
+    const key = log.template_id ?? `name:${log.name.trim().toLowerCase()}`;
+    const option = workouts.get(key) ?? { key, name: log.name, template_id: log.template_id ?? null, sessions: 0, last_date: log.date };
+    option.sessions += 1;
+    if (log.date >= option.last_date) {
+      option.last_date = log.date;
+      option.name = log.name;
+    }
+    workouts.set(key, option);
+  }
+
+  const { bucket, periods } = periodTotals(points, from, to);
   return {
     unit,
-    weeks: weeklyTotals(points, weeks, today),
+    from,
+    to,
+    bucket,
+    periods,
     exercises: [...options.values()]
       .map(({ logs: seen, ...option }) => ({ ...option, sessions: seen.size }))
       .sort((a, b) => b.sessions - a.sessions || a.name.localeCompare(b.name)),
+    workouts: [...workouts.values()].sort((a, b) => b.sessions - a.sessions || a.name.localeCompare(b.name)),
+  };
+}
+
+/**
+ * Every session of one workout from `from` to `to` (all time when `from` is
+ * empty): its totals, and each of its exercises' points so one exercise can
+ * be followed within that workout. `key` is a template id, or "name:<name>"
+ * for a workout logged without a template.
+ */
+export async function loadWorkoutSessions(
+  db: SupabaseClient,
+  userId: string,
+  key: string,
+  range: { from?: unknown; to: string },
+): Promise<{ unit: WeightUnit; sessions: SessionTotal[]; exercises: { name: string; exercise_id: string | null; points: HistoryPoint[] }[] }> {
+  const unit = await loadWeightUnit(db, userId);
+  const from = asDate(range.from) ?? undefined;
+  const byName = key.startsWith('name:') ? key.slice(5) : null;
+  if (!byName && !isUuid(key)) return { unit, sessions: [], exercises: [] };
+  let logs = await loadLogRefs(db, userId, {
+    onOrAfter: from,
+    onOrBefore: range.to,
+    templateId: byName ? undefined : key,
+    limit: HISTORY_LOG_LIMIT,
+  });
+  if (byName) logs = logs.filter((l) => !l.template_id && l.name.trim().toLowerCase() === byName);
+  const priors = await loadPriors(db, logs);
+  const points = priors.map((p) => ({ prior: p, point: historyPoint(p, unit) })).filter((x) => x.point !== null) as { prior: PriorExercise; point: HistoryPoint }[];
+
+  const byExercise = new Map<string, { name: string; exercise_id: string | null; priors: PriorExercise[] }>();
+  for (const { prior } of points) {
+    const k = prior.exercise_id ?? `name:${prior.name.trim().toLowerCase()}`;
+    const entry = byExercise.get(k) ?? { name: prior.name, exercise_id: prior.exercise_id, priors: [] };
+    entry.priors.push(prior);
+    byExercise.set(k, entry);
+  }
+  return {
+    unit,
+    sessions: sessionTotals(logs, points.map((x) => x.point)),
+    exercises: [...byExercise.values()]
+      .map((e) => ({ name: e.name, exercise_id: e.exercise_id, points: exerciseHistory(e.priors, unit) }))
+      .sort((a, b) => b.points.length - a.points.length || a.name.localeCompare(b.name)),
   };
 }
 
