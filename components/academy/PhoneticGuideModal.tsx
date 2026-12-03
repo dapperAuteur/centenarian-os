@@ -13,7 +13,7 @@ export default function PhoneticGuideModal({ isOpen, onClose }: Props) {
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Phonetic Spelling Guide" size="lg">
-      <div className="space-y-6 text-sm">
+      <div className="space-y-6 text-sm p-4 sm:p-6">
         {/* Notation Rules */}
         <div>
           <h3 className="text-white font-semibold mb-2">How to Write Phonetic Spellings</h3>

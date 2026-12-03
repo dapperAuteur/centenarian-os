@@ -70,6 +70,8 @@ export default function WorkoutSessionPage() {
   const [finishOpen, setFinishOpen] = useState(false);
   const [feeling, setFeeling] = useState<number | null>(null);
   const [finishNotes, setFinishNotes] = useState('');
+  // Minutes, as typed. Filled from the clock when the dialog opens; editable.
+  const [finishMinutes, setFinishMinutes] = useState('');
   const [finishing, setFinishing] = useState(false);
   const [finishError, setFinishError] = useState('');
 
@@ -253,7 +255,7 @@ export default function WorkoutSessionPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           finished_at: finishedAt,
-          ...(log.finished_at ? {} : { duration_min: minutesBetween(log.started_at, Date.parse(finishedAt)) }),
+          duration_min: finishMinutes.trim() === '' ? null : Math.max(0, Math.round(Number(finishMinutes))),
           overall_feeling: feeling,
           notes: finishNotes.trim() || null,
         }),
@@ -382,7 +384,13 @@ export default function WorkoutSessionPage() {
           )}
           <button
             type="button"
-            onClick={() => { setFinishError(''); setFinishOpen(true); }}
+            onClick={() => {
+              setFinishError('');
+              // A finished workout keeps its saved minutes; one in progress counts from its start.
+              const minutes = log.finished_at ? log.duration_min ?? null : minutesBetween(log.started_at, Date.now());
+              setFinishMinutes(minutes == null ? '' : String(minutes));
+              setFinishOpen(true);
+            }}
             className="w-full min-h-12 rounded-xl bg-gray-900 text-white text-base font-semibold hover:bg-gray-800 shadow-lg"
           >
             {finished ? 'Save and close' : 'Finish workout'}
@@ -412,6 +420,22 @@ export default function WorkoutSessionPage() {
               ))}
             </div>
           </fieldset>
+          <div>
+            <label htmlFor="finish-minutes" className="block text-sm font-medium text-gray-900 mb-1">Duration (minutes)</label>
+            <input
+              id="finish-minutes"
+              type="number"
+              inputMode="numeric"
+              min={0}
+              value={finishMinutes}
+              onChange={(e) => setFinishMinutes(e.target.value)}
+              aria-describedby="finish-minutes-hint"
+              className="w-full min-h-11 px-3 border border-gray-300 rounded-lg text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-sky-500"
+            />
+            <p id="finish-minutes-hint" className="text-xs text-gray-600 mt-1">
+              Counted from when you pressed Start. Change it if the workout ran shorter or longer.
+            </p>
+          </div>
           <div>
             <label htmlFor="finish-notes" className="block text-sm font-medium text-gray-900 mb-1">Notes</label>
             <textarea

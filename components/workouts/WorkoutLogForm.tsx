@@ -270,7 +270,7 @@ export default function WorkoutLogForm({ isOpen, onClose, onSaved, template, exi
     <Modal isOpen={isOpen} onClose={handleRequestClose} title={modalTitle} size="lg">
       <form onSubmit={handleSave} className="flex flex-col">
         {/* Scrollable content */}
-        <div className="space-y-4 flex-1 px-1 pt-1">
+        <div className="space-y-4 flex-1 px-4 sm:px-6 pt-4">
           {/* Name (editable for quick log and edit, read-only for template) */}
           {!template && (
             <div>
@@ -381,7 +381,7 @@ export default function WorkoutLogForm({ isOpen, onClose, onSaved, template, exi
         </div>
 
         {/* Sticky button bar */}
-        <div className="sticky bottom-0 bg-white border-t border-gray-100 px-1 pt-3 pb-3 mt-2"
+        <div className="sticky bottom-0 bg-white border-t border-gray-100 px-4 sm:px-6 pt-3 pb-4 mt-2"
           style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
           {confirming ? (
             <DiscardChangesPrompt subject={isEdit ? 'your changes to this workout' : 'this workout'} onKeep={keepEditing} onDiscard={discard} />

@@ -60,6 +60,7 @@ export interface SessionLogView {
   date: string;
   started_at: string | null;
   finished_at: string | null;
+  duration_min?: number | null;
   notes: string | null;
   overall_feeling: number | null;
 }

@@ -126,7 +126,7 @@ export default function SetRow({
       <div className="grid grid-cols-[2.75rem_1.3fr_1fr_0.9fr_auto] items-center gap-1.5">
         <span className="text-xs font-semibold text-gray-700 leading-tight">{shortLabel ?? label}</span>
         <div>
-          <label htmlFor={`${idPrefix}-w`} className="sr-only">{`${label} weight in ${unit}`}</label>
+          <label htmlFor={`${idPrefix}-w`} className="sr-only">{isBodyweight ? `${label} added weight in ${unit}, empty for bodyweight alone` : `${label} weight in ${unit}`}</label>
           <input
             id={`${idPrefix}-w`}
             inputMode="decimal"

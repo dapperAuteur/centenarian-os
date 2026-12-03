@@ -57,7 +57,7 @@ function setLines(ex: AnyExercise): { unit: string; warmup: string[]; working: s
   const weighted = sets.find((s) => s.weight != null && Number(s.weight) > 0);
   const unit: WeightUnit = weighted?.weight_unit === 'kg' ? 'kg' : 'lb';
   const line = (kind: LoggedSetRow['kind']) =>
-    sets.filter((s) => s.kind === kind && (s.reps != null || s.duration_sec != null)).map((s) => formatSet(s, unit));
+    sets.filter((s) => s.kind === kind && (s.reps != null || s.duration_sec != null)).map((s) => formatSet(s, unit, { bodyweight: !!ex.is_bodyweight }));
   const warmup = line('warmup');
   const working = line('working');
   return warmup.length > 0 || working.length > 0 ? { unit: weighted ? ` (${unit})` : '', warmup, working } : null;

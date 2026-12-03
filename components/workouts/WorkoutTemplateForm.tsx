@@ -13,12 +13,14 @@ const SAVE_FAILED = 'This template was not saved. Your entries are still here. C
 
 /** Everything the user can change in this form. Key order matters: it is compared as JSON. */
 interface FormSnapshot {
-  form: { name: string; description: string; category_id: string; estimated_duration_min: string };
+  form: { name: string; description: string; category_id: string; estimated_duration_min: string; visibility: Visibility };
   purpose: string[];
   exercises: TemplateExercise[];
 }
 
 const BLANK_EXERCISE: TemplateExercise = { name: '', sets: null, reps: null, weight_lbs: null, duration_sec: null, rest_sec: 60, notes: '', is_bodyweight: false, is_timed: false, per_side: false };
+
+type Visibility = 'private' | 'public';
 
 interface WorkoutCategory {
   id: string;
@@ -34,6 +36,7 @@ interface TemplateData {
   category_id?: string | null;
   estimated_duration_min?: number | null;
   purpose?: string[];
+  visibility?: Visibility;
   workout_template_exercises?: TemplateExercise[];
 }
 
@@ -45,7 +48,7 @@ interface Props {
 }
 
 export default function WorkoutTemplateForm({ isOpen, onClose, onSaved, initial }: Props) {
-  const [form, setForm] = useState({ name: '', description: '', category_id: '', estimated_duration_min: '' });
+  const [form, setForm] = useState<FormSnapshot['form']>({ name: '', description: '', category_id: '', estimated_duration_min: '', visibility: 'private' });
   const [purpose, setPurpose] = useState<string[]>([]);
   const [exercises, setExercises] = useState<TemplateExercise[]>([]);
   const [equipment, setEquipment] = useState<{ id: string; name: string }[]>([]);
@@ -66,12 +69,13 @@ export default function WorkoutTemplateForm({ isOpen, onClose, onSaved, initial 
               description: initial.description ?? '',
               category_id: initial.category_id ?? '',
               estimated_duration_min: initial.estimated_duration_min != null ? String(initial.estimated_duration_min) : '',
+              visibility: initial.visibility === 'public' ? 'public' : 'private',
             },
             purpose: initial.purpose ?? [],
             exercises: initial.workout_template_exercises?.map((ex) => ({ ...ex })) ?? [],
           }
         : {
-            form: { name: '', description: '', category_id: '', estimated_duration_min: '' },
+            form: { name: '', description: '', category_id: '', estimated_duration_min: '', visibility: 'private' },
             purpose: [],
             exercises: [{ ...BLANK_EXERCISE }],
           };
@@ -125,6 +129,7 @@ export default function WorkoutTemplateForm({ isOpen, onClose, onSaved, initial 
         category_id: form.category_id || null,
         estimated_duration_min: form.estimated_duration_min ? Number(form.estimated_duration_min) : null,
         purpose,
+        visibility: form.visibility,
         exercises: exercises.filter((ex) => ex.name.trim()),
       };
       const url = editingId ? `/api/workouts/${editingId}` : '/api/workouts';
@@ -150,7 +155,7 @@ export default function WorkoutTemplateForm({ isOpen, onClose, onSaved, initial 
     <Modal isOpen={isOpen} onClose={handleRequestClose} title={editingId ? 'Edit Template' : 'New Workout Template'} size="lg">
       <form onSubmit={handleSave} className="flex flex-col">
         {/* Scrollable content */}
-        <div className="space-y-4 flex-1 px-1 pt-1">
+        <div className="space-y-4 flex-1 px-4 sm:px-6 pt-4">
           <div>
             <label htmlFor="wt-name" className="block text-xs font-medium text-gray-600 mb-1">Name *</label>
             <input
@@ -201,6 +206,36 @@ export default function WorkoutTemplateForm({ isOpen, onClose, onSaved, initial 
 
           <WorkoutPurposeSelect value={purpose} onChange={setPurpose} />
 
+          <fieldset>
+            <legend className="block text-xs font-medium text-gray-600 mb-1">Who can see it</legend>
+            <div className="flex flex-col sm:flex-row gap-2">
+              {([
+                { value: 'private', label: 'Private', hint: 'Only you' },
+                { value: 'public', label: 'Public', hint: 'Anyone can find it on Discover and copy it' },
+              ] as const).map((option) => (
+                <label
+                  key={option.value}
+                  className={`flex-1 min-h-11 flex items-start gap-2 rounded-lg border px-3 py-2 cursor-pointer ${
+                    form.visibility === option.value ? 'border-sky-500 bg-sky-50' : 'border-gray-300'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="wt-visibility"
+                    value={option.value}
+                    checked={form.visibility === option.value}
+                    onChange={() => setForm((f) => ({ ...f, visibility: option.value }))}
+                    className="mt-0.5 w-4 h-4 text-sky-600 focus:ring-sky-500"
+                  />
+                  <span className="text-sm">
+                    <span className="font-medium text-gray-900">{option.label}</span>
+                    <span className="block text-xs text-gray-600">{option.hint}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
           {/* Exercises */}
           <div>
             <div className="flex items-center justify-between mb-2">
@@ -226,7 +261,7 @@ export default function WorkoutTemplateForm({ isOpen, onClose, onSaved, initial 
         </div>
 
         {/* Sticky button bar */}
-        <div className="sticky bottom-0 bg-white border-t border-gray-100 px-1 pt-3 pb-3 mt-2"
+        <div className="sticky bottom-0 bg-white border-t border-gray-100 px-4 sm:px-6 pt-3 pb-4 mt-2"
           style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
           {confirming ? (
             <DiscardChangesPrompt subject={editingId ? 'your changes to this template' : 'this template'} onKeep={keepEditing} onDiscard={discard} />

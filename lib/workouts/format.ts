@@ -67,23 +67,27 @@ export function displayWeight(set: SetLike, unit: WeightUnit): number | null {
   return Math.round(convertWeight(set.weight, from, unit) * 2) / 2;
 }
 
-/** "185 × 10", "BW × 12", "185 × 10 + 4", "45 sec". */
-export function formatSet(set: SetLike, unit: WeightUnit): string {
+/**
+ * "185 × 10", "BW × 12", "185 × 10 + 4", "45 sec". For a bodyweight exercise a
+ * weight is load added to the body (a vest or belt): "BW+20 × 10".
+ */
+export function formatSet(set: SetLike, unit: WeightUnit, options: { bodyweight?: boolean } = {}): string {
+  const w = displayWeight(set, unit);
+  const added = options.bodyweight && w != null && w !== 0;
   if (set.reps == null && set.duration_sec != null) {
-    const w = displayWeight(set, unit);
+    if (added) return `BW+${trimNumber(w)} × ${set.duration_sec} sec`;
     return w == null || w === 0 ? `${set.duration_sec} sec` : `${trimNumber(w)} × ${set.duration_sec} sec`;
   }
-  const w = displayWeight(set, unit);
-  const load = w == null || w === 0 ? 'BW' : trimNumber(w);
+  const load = w == null || w === 0 ? 'BW' : added ? `BW+${trimNumber(w)}` : trimNumber(w);
   const extra = set.extra_reps ? ` + ${set.extra_reps}` : '';
   return `${load} × ${set.reps ?? 0}${extra}`;
 }
 
 /** The working sets of a session on one line: "185 × 10, 185 × 9, 185 × 8". */
-export function formatSetsLine(sets: readonly SetLike[], unit: WeightUnit): string {
+export function formatSetsLine(sets: readonly SetLike[], unit: WeightUnit, options: { bodyweight?: boolean } = {}): string {
   return sets
     .filter((s) => (s.kind ?? 'working') === 'working' && (s.reps != null || s.duration_sec != null))
-    .map((s) => formatSet(s, unit))
+    .map((s) => formatSet(s, unit, options))
     .join(', ');
 }
 
