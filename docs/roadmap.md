@@ -20,7 +20,7 @@ updated: 2026-12-03
 - Decomposition into one job per app (plan 49): Work.WitUS separation is partly done (plan 55)
 - Media to Stream.WitUS (plan 49, Stage 1): export in 500-row parts for Stream's import limit, no likes or shares on media, export link on the Data Hub (branch feat/media-retire-to-stream); then a production export and import hand check (witus task 146)
 - RideWitUS endpoints and events (plan 70, wave 1): tracked contract at docs/integrations/ridewitus-contract.md with shared signing test vectors; the calendar activity feed now goes through the outbox (retried when RideWitUS is down) and RideWitUS Sync now can re-send calendar events
-- Workout programs (plans 72 to 74), waiting on one merge (bundle `bundle/workouts-2026-12-03`, task 95): fixes from first use (last time, other-name search, plan fields in view, added load, editable duration, help ingest button), Progress for any window and by workout, multi-week programs with an import file and a program page (migrations 236, 237). Next: repeating groups (plan 74, waiting on a choice), sharing logs with a trainer
+- Workout programs (plans 72 to 74), waiting on one merge (bundle `bundle/workouts-2026-12-03`, task 95): fixes from first use (last time, other-name search, plan fields in view, added load, editable duration, help ingest button), Progress for any window and by workout, multi-week programs with an import file and a program page (migrations 236, 237). Next: blocks (superset, circuit, intervals, EMOM, AMRAP with timers), a program builder from templates, and a sample file, spreadsheet import and export (plan 75, waiting on answers), then sharing logs with a trainer
 
 ## Next
 - Confirm the Work.WitUS database separation and update the database section of this repo's docs
@@ -33,6 +33,8 @@ updated: 2026-12-03
 - Final cleanup of retired tables (plan 49, Stage 6)
 - Garmin data, compare-over-time reports and account sorting (plans 64, 67, 68, 69, awaiting decisions)
 - Receivers for signed events from Invest.WitUS and the fitness assessment app
+- Self-assessments: the NASM overhead squat checklist typed in, and results sent from Fit T. Cent Assessments, each pointing to a corrective template (plan 75)
+- Read a printed program (PDF or photo) into the workout import preview with AI (plan 75)
 
 ## Blocked on
 - Stage 2 kickoff decisions and database provisioning (task 51)
