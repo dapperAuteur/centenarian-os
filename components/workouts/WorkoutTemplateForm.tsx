@@ -50,6 +50,8 @@ export default function WorkoutTemplateForm({ isOpen, onClose, onSaved, initial 
   const [exercises, setExercises] = useState<TemplateExercise[]>([]);
   const [equipment, setEquipment] = useState<{ id: string; name: string }[]>([]);
   const [workoutCategories, setWorkoutCategories] = useState<WorkoutCategory[]>([]);
+  // True once the database has the set-by-set plan columns (migration 235).
+  const [showPlan, setShowPlan] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const { confirming, markClean, requestClose, keepEditing, discard } = useUnsavedChangesGuard(onClose);
@@ -92,6 +94,10 @@ export default function WorkoutTemplateForm({ isOpen, onClose, onSaved, initial 
           const data = await r.json();
           setWorkoutCategories(data.categories ?? []);
         }
+      }).catch(() => {});
+      // The plan fields are offered only when the database can store them.
+      offlineFetch('/api/workouts/preferences').then(async (r) => {
+        if (r.ok) setShowPlan((await r.json()).per_set_ready === true);
       }).catch(() => {});
     }
   }, [isOpen, initial, markClean]);
@@ -210,6 +216,7 @@ export default function WorkoutTemplateForm({ isOpen, onClose, onSaved, initial 
                   key={i}
                   exercise={ex}
                   equipment={equipment}
+                  showPlan={showPlan}
                   onChange={(updated) => setExercises((prev) => prev.map((p, j) => j === i ? updated : p))}
                   onRemove={() => setExercises((prev) => prev.filter((_, j) => j !== i))}
                 />
