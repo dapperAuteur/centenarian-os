@@ -68,6 +68,7 @@ export interface SessionLogView {
 export interface SessionView {
   log: SessionLogView;
   unit: WeightUnit;
+  progression_percent?: number;
   exercises: SessionExerciseView[];
 }
 

@@ -9,6 +9,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { checkOwned, ownedIds, isUuid } from '@/lib/auth/ownership';
 import { insertChildRows, logExerciseColumns, referencedExerciseIds } from './exercise-rows';
+import { ownedProgramDay } from './program-server';
 import { rollupSets, type WeightUnit } from './prescription';
 import {
   exerciseHistory,
@@ -77,9 +78,20 @@ export async function saveWeightUnit(db: SupabaseClient, userId: string, unit: u
 export async function startSession(
   db: SupabaseClient,
   userId: string,
-  input: { template_id?: unknown; name?: unknown; date?: unknown },
+  input: { template_id?: unknown; name?: unknown; date?: unknown; program_day_id?: unknown },
 ): Promise<Outcome<{ id: string }>> {
   if (!(await perSetReady(db))) return fail(409, NOT_READY_MESSAGE, 'per_set_not_ready');
+
+  // A day of one of the user's programs: its template is the plan, and the log is linked to the day.
+  let programDay: Exclude<Awaited<ReturnType<typeof ownedProgramDay>>, 'failed'> = null;
+  if (input.program_day_id != null && input.program_day_id !== '') {
+    const found = await ownedProgramDay(db, userId, input.program_day_id);
+    if (found === 'failed') return fail(500, 'Could not start the workout');
+    if (!found) return fail(404, 'That program day was not found.');
+    programDay = found;
+    input = { ...input, template_id: found.template_id ?? undefined };
+  }
+  const day = programDay;
 
   let template: Row | null = null;
   if (input.template_id != null && input.template_id !== '') {
@@ -96,7 +108,8 @@ export async function startSession(
     if (!template) return fail(404, 'That workout template was not found.');
   }
 
-  const name = (typeof input.name === 'string' && input.name.trim()) || (template?.name as string | undefined) || 'Workout';
+  const dayName = day ? `${day.label || (template?.name as string | undefined) || 'Workout'} (week ${day.week_number}, day ${day.day_number})` : null;
+  const name = (typeof input.name === 'string' && input.name.trim()) || dayName || (template?.name as string | undefined) || 'Workout';
   const date = typeof input.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(input.date)
     ? input.date
     : new Date().toISOString().slice(0, 10);
@@ -123,6 +136,7 @@ export async function startSession(
       date,
       started_at: new Date().toISOString(),
       purpose: Array.isArray(template?.purpose) ? template.purpose : [],
+      ...(day ? { program_day_id: day.id } : {}),
     })
     .select('id')
     .maybeSingle();
@@ -340,6 +354,8 @@ export interface SessionExercise extends Row {
 export interface SessionView {
   log: Row;
   unit: WeightUnit;
+  /** The suggested-next percent: the program's when the workout is a program day, else 10. */
+  progression_percent: number;
   exercises: SessionExercise[];
 }
 
@@ -400,11 +416,24 @@ export async function loadSession(db: SupabaseClient, userId: string, logId: str
   }
 
   const unit = await loadWeightUnit(db, userId);
+  let progressionPercent = 10;
+  const programDayId = (log as Row).program_day_id;
+  if (isUuid(programDayId)) {
+    const { data: day } = await db
+      .from('workout_program_days')
+      .select('workout_programs!inner(user_id, progression_percent)')
+      .eq('id', programDayId)
+      .eq('workout_programs.user_id', userId)
+      .maybeSingle();
+    const percent = Number((day as { workout_programs?: { progression_percent?: unknown } } | null)?.workout_programs?.progression_percent);
+    if (Number.isFinite(percent) && percent > 0) progressionPercent = percent;
+  }
   return {
     ok: true,
     value: {
       log: log as Row,
       unit,
+      progression_percent: progressionPercent,
       exercises: rows.map((row) => {
         const planRow = isUuid(row.template_exercise_id) ? plan.get(row.template_exercise_id) : undefined;
         return {
