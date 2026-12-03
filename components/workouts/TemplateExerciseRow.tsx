@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { ChevronDown, ChevronUp, GripVertical, Trash2 } from 'lucide-react';
 import ExercisePicker from '@/components/exercises/ExercisePicker';
 import PrescriptionFields, { hasPlanValues, type PrescriptionValues } from './PrescriptionFields';
@@ -45,9 +45,30 @@ interface Props {
   showPlan?: boolean;
 }
 
+const LABEL = 'block text-xs font-medium text-gray-700 mb-1';
+const INPUT = 'w-full min-h-11 px-2 border border-gray-300 rounded-lg text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-sky-500';
+const readInt = (text: string): number | null => (text === '' ? null : parseInt(text, 10));
+
 export default function TemplateExerciseRow({ exercise, onChange, onRemove, equipment, showPlan = false }: Props) {
+  const rowId = useId();
+  const [showAdvanced, setShowAdvanced] = useState(false);
   // A row that already has a plan opens with it showing.
-  const [showAdvanced, setShowAdvanced] = useState(() => hasPlanValues(exercise));
+  const [showPlanBox, setShowPlanBox] = useState(() => hasPlanValues({ ...exercise, reps_min: null, reps_max: null, rest_sec_min: null, rest_sec_max: null }));
+
+  // A template saved with one rep count and no range shows that count at both ends.
+  const repsLow = exercise.reps_min ?? (exercise.reps_max == null ? exercise.reps ?? null : null);
+  const repsHigh = exercise.reps_max ?? (exercise.reps_min == null ? exercise.reps ?? null : null);
+  const restLow = exercise.rest_sec_min ?? (exercise.rest_sec_max == null ? exercise.rest_sec ?? null : null);
+  const restHigh = exercise.rest_sec_max ?? (exercise.rest_sec_min == null ? exercise.rest_sec ?? null : null);
+  // The single Reps and Rest values stay filled for the one-line Log form: the
+  // top of the rep range, the bottom of the rest range.
+  const setRepsRange = (low: number | null, high: number | null) =>
+    onChange({ ...exercise, reps_min: low, reps_max: high, reps: high ?? low });
+  const setRestRange = (low: number | null, high: number | null) =>
+    onChange({ ...exercise, rest_sec_min: low, rest_sec_max: high, rest_sec: low ?? high });
+  const planCount = [exercise.warmup_sets_min, exercise.warmup_sets_max, exercise.rpe_early_min, exercise.rpe_early_max,
+    exercise.rpe_last_min, exercise.rpe_last_max, exercise.last_set_technique].filter((v) => v != null && v !== '').length
+    + (exercise.substitutions ?? []).length;
 
   const set = <K extends keyof TemplateExercise>(key: K, val: TemplateExercise[K]) => {
     onChange({ ...exercise, [key]: val });
@@ -69,122 +90,166 @@ export default function TemplateExerciseRow({ exercise, onChange, onRemove, equi
 
   return (
     <div className="border border-gray-200 rounded-lg p-3 space-y-3" role="group" aria-label={exercise.name || 'Exercise'}>
-      {/* Main row */}
+      {/* Exercise name, options, remove */}
       <div className="flex items-start gap-2">
-        <GripVertical className="w-4 h-4 text-gray-300 mt-2.5 shrink-0 cursor-grab" aria-hidden="true" />
-        <div className="flex-1 grid grid-cols-2 sm:grid-cols-6 gap-2">
-          <div className="col-span-2">
-            <ExercisePicker
-              value={exercise.name}
-              exerciseId={exercise.exercise_id}
-              onChange={(name, exerciseId, defaults) => {
-                const updates: Partial<TemplateExercise> = { name, exercise_id: exerciseId };
-                if (defaults) {
-                  if (defaults.sets != null) updates.sets = defaults.sets;
-                  if (defaults.reps != null) updates.reps = defaults.reps;
-                  if (defaults.weight_lbs != null) updates.weight_lbs = defaults.weight_lbs;
-                  if (defaults.duration_sec != null) updates.duration_sec = defaults.duration_sec;
-                  if (defaults.rest_sec != null) updates.rest_sec = defaults.rest_sec;
-                  if (defaults.is_bodyweight_default != null) updates.is_bodyweight = defaults.is_bodyweight_default;
-                  if (defaults.is_timed_default != null) updates.is_timed = defaults.is_timed_default;
-                  if (defaults.per_side_default != null) updates.per_side = defaults.per_side_default;
-                }
-                onChange({ ...exercise, ...updates });
-              }}
-            />
-          </div>
-          <input type="number" placeholder="Sets" value={exercise.sets ?? ''}
-            onChange={(e) => set('sets', e.target.value === '' ? null : parseInt(e.target.value))}
-            aria-label="Sets"
-            className="px-2 py-1.5 border border-gray-300 rounded text-sm" />
-
-          {/* Reps OR Duration based on is_timed */}
-          {exercise.is_timed ? (
-            <input type="number" placeholder="Time (s)" value={exercise.duration_sec ?? ''}
-              onChange={(e) => set('duration_sec', e.target.value === '' ? null : parseInt(e.target.value))}
-              aria-label="Duration in seconds"
-              className="px-2 py-1.5 border border-gray-300 rounded text-sm" />
-          ) : (
-            <input type="number" placeholder={exercise.per_side ? 'Reps/side' : 'Reps'} value={exercise.reps ?? ''}
-              onChange={(e) => set('reps', e.target.value === '' ? null : parseInt(e.target.value))}
-              aria-label={exercise.per_side ? 'Reps per side' : 'Reps'}
-              className="px-2 py-1.5 border border-gray-300 rounded text-sm" />
-          )}
-
-          {/* Weight — disabled when bodyweight */}
-          <div className="relative">
-            <input type="number"
-              placeholder={exercise.is_bodyweight ? 'BW' : 'Weight'}
-              value={exercise.is_bodyweight ? '' : (exercise.weight_lbs ?? '')}
-              onChange={(e) => set('weight_lbs', e.target.value === '' ? null : parseFloat(e.target.value))}
-              disabled={!!exercise.is_bodyweight}
-              aria-label="Weight in pounds"
-              className={`w-full px-2 py-1.5 border border-gray-300 rounded text-sm ${
-                exercise.is_bodyweight ? 'bg-gray-50 text-gray-400' : ''
-              }`} step="any" />
-            {exercise.is_bodyweight && (
-              <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-medium text-fuchsia-600" aria-hidden="true">BW</span>
-            )}
-          </div>
-
-          <input type="number" placeholder="Rest (s)" value={exercise.rest_sec ?? ''}
-            onChange={(e) => set('rest_sec', e.target.value === '' ? null : parseInt(e.target.value))}
-            aria-label="Rest in seconds"
-            className="px-2 py-1.5 border border-gray-300 rounded text-sm" />
+        <GripVertical className="w-4 h-4 text-gray-300 mt-3.5 shrink-0" aria-hidden="true" />
+        <div className="flex-1 min-w-0">
+          <ExercisePicker
+            value={exercise.name}
+            exerciseId={exercise.exercise_id}
+            onChange={(name, exerciseId, defaults) => {
+              const updates: Partial<TemplateExercise> = { name, exercise_id: exerciseId };
+              if (defaults) {
+                if (defaults.sets != null) updates.sets = defaults.sets;
+                if (defaults.reps != null) updates.reps = defaults.reps;
+                if (defaults.weight_lbs != null) updates.weight_lbs = defaults.weight_lbs;
+                if (defaults.duration_sec != null) updates.duration_sec = defaults.duration_sec;
+                if (defaults.rest_sec != null) updates.rest_sec = defaults.rest_sec;
+                if (defaults.is_bodyweight_default != null) updates.is_bodyweight = defaults.is_bodyweight_default;
+                if (defaults.is_timed_default != null) updates.is_timed = defaults.is_timed_default;
+                if (defaults.per_side_default != null) updates.per_side = defaults.per_side_default;
+              }
+              onChange({ ...exercise, ...updates });
+            }}
+          />
         </div>
-        <div className="flex items-center gap-1 mt-1.5">
-          <button type="button" onClick={() => setShowAdvanced(!showAdvanced)}
-            className="min-h-11 min-w-11 flex items-center justify-center rounded text-gray-400 hover:text-gray-600 hover:bg-gray-100"
-            aria-label={showPlan ? 'Toggle the set-by-set plan and more options' : 'Toggle advanced options'} aria-expanded={showAdvanced}>
-            {showAdvanced ? <ChevronUp className="w-4 h-4" aria-hidden="true" /> : <ChevronDown className="w-4 h-4" aria-hidden="true" />}
-          </button>
-          <button type="button" onClick={onRemove}
-            className="min-h-11 min-w-11 flex items-center justify-center rounded text-gray-400 hover:text-red-600 hover:bg-red-50"
-            aria-label="Remove exercise">
-            <Trash2 className="w-4 h-4" aria-hidden="true" />
-          </button>
-        </div>
+        <button type="button" onClick={() => setShowAdvanced(!showAdvanced)}
+          className="min-h-11 min-w-11 flex items-center justify-center rounded text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+          aria-label="More options for this exercise" aria-expanded={showAdvanced}>
+          {showAdvanced ? <ChevronUp className="w-4 h-4" aria-hidden="true" /> : <ChevronDown className="w-4 h-4" aria-hidden="true" />}
+        </button>
+        <button type="button" onClick={onRemove}
+          className="min-h-11 min-w-11 flex items-center justify-center rounded text-gray-500 hover:text-red-600 hover:bg-red-50"
+          aria-label={`Remove ${exercise.name || 'this exercise'}`}>
+          <Trash2 className="w-4 h-4" aria-hidden="true" />
+        </button>
       </div>
 
-      {/* Mode toggles — always visible */}
-      <div className="flex flex-wrap gap-3 pl-6">
-        <label className="inline-flex items-center gap-1.5 text-xs cursor-pointer">
+      {/* Sets, reps, weight, rest: with visible labels */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pl-6">
+        <div>
+          <label htmlFor={`${rowId}-sets`} className={LABEL}>Sets</label>
+          <input id={`${rowId}-sets`} type="number" inputMode="numeric" min={0} value={exercise.sets ?? ''}
+            onChange={(e) => set('sets', readInt(e.target.value))}
+            className={INPUT} />
+        </div>
+
+        {exercise.is_timed ? (
+          <div>
+            <label htmlFor={`${rowId}-time`} className={LABEL}>Time (sec)</label>
+            <input id={`${rowId}-time`} type="number" inputMode="numeric" min={0} value={exercise.duration_sec ?? ''}
+              onChange={(e) => set('duration_sec', readInt(e.target.value))}
+              className={INPUT} />
+          </div>
+        ) : showPlan ? (
+          <fieldset className="min-w-0">
+            <legend className={LABEL}>{exercise.per_side ? 'Reps per side' : 'Reps'}, from–to</legend>
+            <div className="flex items-center gap-1">
+              <label htmlFor={`${rowId}-reps-low`} className="sr-only">Reps, from</label>
+              <input id={`${rowId}-reps-low`} type="number" inputMode="numeric" min={0} value={repsLow ?? ''}
+                onChange={(e) => setRepsRange(readInt(e.target.value), repsHigh)}
+                className={INPUT} />
+              <span className="text-gray-500 text-sm" aria-hidden="true">–</span>
+              <label htmlFor={`${rowId}-reps-high`} className="sr-only">Reps, to</label>
+              <input id={`${rowId}-reps-high`} type="number" inputMode="numeric" min={0} value={repsHigh ?? ''}
+                onChange={(e) => setRepsRange(repsLow, readInt(e.target.value))}
+                className={INPUT} />
+            </div>
+          </fieldset>
+        ) : (
+          <div>
+            <label htmlFor={`${rowId}-reps`} className={LABEL}>{exercise.per_side ? 'Reps per side' : 'Reps'}</label>
+            <input id={`${rowId}-reps`} type="number" inputMode="numeric" min={0} value={exercise.reps ?? ''}
+              onChange={(e) => set('reps', readInt(e.target.value))}
+              className={INPUT} />
+          </div>
+        )}
+
+        <div>
+          <label htmlFor={`${rowId}-weight`} className={LABEL}>{exercise.is_bodyweight ? 'Added weight (lb)' : 'Weight (lb)'}</label>
+          <input id={`${rowId}-weight`} type="number" inputMode="decimal" min={0} step="any"
+            value={exercise.weight_lbs ?? ''}
+            placeholder={exercise.is_bodyweight ? 'vest, belt' : ''}
+            onChange={(e) => set('weight_lbs', e.target.value === '' ? null : parseFloat(e.target.value))}
+            className={INPUT} />
+        </div>
+
+        {showPlan ? (
+          <fieldset className="min-w-0">
+            <legend className={LABEL}>Rest (sec), from–to</legend>
+            <div className="flex items-center gap-1">
+              <label htmlFor={`${rowId}-rest-low`} className="sr-only">Rest in seconds, from</label>
+              <input id={`${rowId}-rest-low`} type="number" inputMode="numeric" min={0} step={5} value={restLow ?? ''}
+                onChange={(e) => setRestRange(readInt(e.target.value), restHigh)}
+                className={INPUT} />
+              <span className="text-gray-500 text-sm" aria-hidden="true">–</span>
+              <label htmlFor={`${rowId}-rest-high`} className="sr-only">Rest in seconds, to</label>
+              <input id={`${rowId}-rest-high`} type="number" inputMode="numeric" min={0} step={5} value={restHigh ?? ''}
+                onChange={(e) => setRestRange(restLow, readInt(e.target.value))}
+                className={INPUT} />
+            </div>
+          </fieldset>
+        ) : (
+          <div>
+            <label htmlFor={`${rowId}-rest`} className={LABEL}>Rest (sec)</label>
+            <input id={`${rowId}-rest`} type="number" inputMode="numeric" min={0} value={exercise.rest_sec ?? ''}
+              onChange={(e) => set('rest_sec', readInt(e.target.value))}
+              className={INPUT} />
+          </div>
+        )}
+      </div>
+
+      {/* Mode toggles and the plan button: always visible */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pl-6">
+        <label className="inline-flex items-center gap-2 text-sm cursor-pointer min-h-11">
           <input type="checkbox"
             checked={exercise.is_timed ?? false}
             onChange={() => toggleBool('is_timed')}
-            className="rounded border-gray-300 text-fuchsia-600 focus:ring-fuchsia-500" />
-          <span className="text-gray-600 font-medium">Timed</span>
+            className="w-4 h-4 rounded border-gray-300 text-fuchsia-600 focus:ring-fuchsia-500" />
+          <span className="text-gray-700 font-medium">Timed</span>
         </label>
-        <label className="inline-flex items-center gap-1.5 text-xs cursor-pointer">
+        <label className="inline-flex items-center gap-2 text-sm cursor-pointer min-h-11">
           <input type="checkbox"
             checked={exercise.is_bodyweight ?? false}
-            onChange={() => {
-              const newVal = !exercise.is_bodyweight;
-              onChange({ ...exercise, is_bodyweight: newVal, weight_lbs: newVal ? null : exercise.weight_lbs });
-            }}
-            className="rounded border-gray-300 text-fuchsia-600 focus:ring-fuchsia-500" />
-          <span className="text-gray-600 font-medium">Bodyweight</span>
+            onChange={() => toggleBool('is_bodyweight')}
+            className="w-4 h-4 rounded border-gray-300 text-fuchsia-600 focus:ring-fuchsia-500" />
+          <span className="text-gray-700 font-medium">Bodyweight</span>
         </label>
-        <label className="inline-flex items-center gap-1.5 text-xs cursor-pointer">
+        <label className="inline-flex items-center gap-2 text-sm cursor-pointer min-h-11">
           <input type="checkbox"
             checked={exercise.per_side ?? false}
             onChange={() => toggleBool('per_side')}
-            className="rounded border-gray-300 text-fuchsia-600 focus:ring-fuchsia-500" />
-          <span className="text-gray-600 font-medium">Per Side</span>
+            className="w-4 h-4 rounded border-gray-300 text-fuchsia-600 focus:ring-fuchsia-500" />
+          <span className="text-gray-700 font-medium">Per side</span>
         </label>
+        {showPlan && (
+          <button type="button" onClick={() => setShowPlanBox(!showPlanBox)} aria-expanded={showPlanBox}
+            className="min-h-11 inline-flex items-center gap-1 text-sm font-medium text-sky-700 hover:text-sky-800">
+            {showPlanBox ? <ChevronUp className="w-4 h-4" aria-hidden="true" /> : <ChevronDown className="w-4 h-4" aria-hidden="true" />}
+            Plan: warm-ups, effort, substitutions{planCount > 0 ? ' (filled in)' : ''}
+          </button>
+        )}
       </div>
+      {exercise.is_bodyweight && (
+        <p className="pl-6 text-xs text-gray-600 -mt-2">
+          Bodyweight: put any added load, such as a weight vest or dip belt, in Added weight. Leave it empty for bodyweight alone.
+        </p>
+      )}
+
+      {showPlan && showPlanBox && (
+        <div className="pl-6">
+          <PrescriptionFields
+            values={exercise}
+            exerciseName={exercise.name}
+            rangesShownAbove
+            onChange={(changes) => onChange({ ...exercise, ...changes })}
+          />
+        </div>
+      )}
 
       {/* Advanced section */}
       {showAdvanced && (
         <div className="pl-6 space-y-3 border-t border-gray-100 pt-3">
-          {showPlan && (
-            <PrescriptionFields
-              values={exercise}
-              exerciseName={exercise.name}
-              onChange={(changes) => onChange({ ...exercise, ...changes })}
-            />
-          )}
-
           {/* Boolean toggles */}
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="Exercise flags">
             {boolFlags.map(({ key, label }) => (

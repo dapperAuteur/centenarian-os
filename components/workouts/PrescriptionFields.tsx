@@ -48,6 +48,8 @@ interface Props {
   /** The exercise these belong to, so a substitution cannot be the exercise itself. */
   exerciseName: string;
   onChange: (changes: Partial<PrescriptionValues>) => void;
+  /** The rep and rest ranges are shown in the exercise's main row instead. */
+  rangesShownAbove?: boolean;
 }
 
 const INPUT = 'w-full min-h-11 px-2 border border-gray-300 rounded-lg text-sm text-gray-900 text-center focus:outline-none focus:ring-2 focus:ring-sky-500';
@@ -63,7 +65,7 @@ interface RangeProps {
   max?: number;
 }
 
-function RangeField({ legend, hint, low, high, values, onChange, step = 1, max }: RangeProps) {
+export function RangeField({ legend, hint, low, high, values, onChange, step = 1, max }: RangeProps) {
   const id = useId();
   const read = (text: string): number | null => {
     if (text.trim() === '') return null;
@@ -107,7 +109,7 @@ function RangeField({ legend, hint, low, high, values, onChange, step = 1, max }
   );
 }
 
-export default function PrescriptionFields({ values, exerciseName, onChange }: Props) {
+export default function PrescriptionFields({ values, exerciseName, onChange, rangesShownAbove = false }: Props) {
   const id = useId();
   const [subName, setSubName] = useState('');
   const [subId, setSubId] = useState<string | null>(null);
@@ -138,14 +140,17 @@ export default function PrescriptionFields({ values, exerciseName, onChange }: P
       <div>
         <p className="text-sm font-semibold text-gray-900">Set-by-set plan</p>
         <p className="text-xs text-gray-600 mt-0.5">
-          Shown as the target when this workout is started with Start. Every field is optional; an empty range uses the
-          single Reps and Rest values above.
+          Shown as the target when this workout is started with Start. Every field is optional.
         </p>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <RangeField legend="Reps" low="reps_min" high="reps_max" values={values} onChange={onChange} />
-        <RangeField legend="Rest between sets, in seconds" low="rest_sec_min" high="rest_sec_max" values={values} onChange={onChange} step={5} />
+        {!rangesShownAbove && (
+          <>
+            <RangeField legend="Reps" low="reps_min" high="reps_max" values={values} onChange={onChange} />
+            <RangeField legend="Rest between sets, in seconds" low="rest_sec_min" high="rest_sec_max" values={values} onChange={onChange} step={5} />
+          </>
+        )}
         <RangeField legend="Warm-up sets" low="warmup_sets_min" high="warmup_sets_max" values={values} onChange={onChange} />
         <RangeField legend="Effort on the early sets (RPE 1 to 10)" low="rpe_early_min" high="rpe_early_max" values={values} onChange={onChange} step={0.5} max={10} />
         <RangeField legend="Effort on the last set (RPE 1 to 10)" low="rpe_last_min" high="rpe_last_max" values={values} onChange={onChange} step={0.5} max={10} />

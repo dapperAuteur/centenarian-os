@@ -68,7 +68,7 @@ export default function SessionExerciseCard({
   const target = targetParts(exercise);
   const warmupHint = formatRange(exercise.warmup_sets_min, exercise.warmup_sets_max);
   const substitutions = (exercise.substitutions ?? []).filter((s) => s.name.trim().toLowerCase() !== exercise.name.trim().toLowerCase());
-  const lastLine = exercise.last ? formatSetsLine(exercise.last.sets, unit) : '';
+  const lastLine = exercise.last ? formatSetsLine(exercise.last.sets, unit, { bodyweight: exercise.is_bodyweight }) : '';
   const step = DEFAULT_WEIGHT_STEP[unit];
 
   const run = async (action: () => Promise<string>, closePanel = true) => {
@@ -246,7 +246,7 @@ export default function SessionExerciseCard({
       <div className="space-y-1">
         <div className="grid grid-cols-[2.75rem_1.3fr_1fr_0.9fr_auto] gap-1.5 px-2 text-[11px] font-medium text-gray-600" aria-hidden="true">
           <span />
-          <span className="text-center">Weight ({unit})</span>
+          <span className="text-center">{exercise.is_bodyweight ? `Added (${unit})` : `Weight (${unit})`}</span>
           <span className="text-center">{exercise.is_timed ? 'Seconds' : 'Reps'}</span>
           <span className="text-center">RPE</span>
           <span className="min-w-16" />
