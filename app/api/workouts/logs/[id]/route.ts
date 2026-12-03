@@ -6,6 +6,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createServiceClient } from '@supabase/supabase-js';
 import { checkOwned, ownedIds } from '@/lib/auth/ownership';
+import { ROLLUP_KEYS, logExerciseColumns, referencedExerciseIds, syncChildRows } from '@/lib/workouts/exercise-rows';
 
 function getDb() {
   return createServiceClient(
@@ -78,60 +79,42 @@ export async function PATCH(
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  // Replace exercises if provided
+  // Save the exercises if provided. Rows are updated in place by id, never
+  // deleted and re-inserted: a logged exercise owns its per-set rows.
   if (Array.isArray(body.exercises)) {
     // Each exercise and piece of equipment is kept only when the caller may
     // reference it (their own, or public), as in POST /api/workouts/logs.
     const exerciseList: unknown[] = body.exercises;
-    const idsOf = (key: 'exercise_id' | 'equipment_id') =>
-      exerciseList.map((ex) => (ex && typeof ex === 'object' ? (ex as Record<string, unknown>)[key] : null));
+    const equipmentIds = exerciseList.map((ex) =>
+      ex && typeof ex === 'object' ? (ex as Record<string, unknown>).equipment_id : null);
     const [exerciseRefs, equipmentRefs] = await Promise.all([
-      ownedIds(db, user.id, 'exercises', idsOf('exercise_id'), { allowPublic: true }),
-      ownedIds(db, user.id, 'equipment', idsOf('equipment_id'), { allowPublic: true }),
+      ownedIds(db, user.id, 'exercises', referencedExerciseIds(exerciseList), { allowPublic: true }),
+      ownedIds(db, user.id, 'equipment', equipmentIds, { allowPublic: true }),
     ]);
     if (exerciseRefs.failed || equipmentRefs.failed) {
       return NextResponse.json({ error: 'Could not save the workout' }, { status: 500 });
     }
 
-    await db.from('workout_log_exercises').delete().eq('log_id', id);
-
-    if (body.exercises.length > 0) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const rows = body.exercises.map((ex: any, i: number) => ({
-        log_id: id,
-        name: ex.name,
-        exercise_id: exerciseRefs.has(ex.exercise_id) ? ex.exercise_id : null,
-        sets_completed: ex.sets_completed ?? null,
-        reps_completed: ex.reps_completed ?? null,
-        weight_lbs: ex.weight_lbs ? Number(ex.weight_lbs) : null,
-        duration_sec: ex.duration_sec ? Number(ex.duration_sec) : null,
-        rest_sec: ex.rest_sec ?? 60,
-        sort_order: i,
-        notes: ex.notes ?? null,
-        equipment_id: equipmentRefs.has(ex.equipment_id) ? ex.equipment_id : null,
-        is_circuit: ex.is_circuit ?? false,
-        is_negative: ex.is_negative ?? false,
-        is_isometric: ex.is_isometric ?? false,
-        to_failure: ex.to_failure ?? false,
-        is_superset: ex.is_superset ?? false,
-        superset_group: ex.superset_group ?? null,
-        is_balance: ex.is_balance ?? false,
-        is_unilateral: ex.is_unilateral ?? false,
-        percent_of_max: ex.percent_of_max ?? null,
-        rpe: ex.rpe ?? null,
-        tempo: ex.tempo || null,
-        distance_miles: ex.distance_miles ?? null,
-        hold_sec: ex.hold_sec ?? null,
-        phase: ex.phase || null,
-        side: ex.side || null,
-        feeling: ex.feeling ? Number(ex.feeling) : null,
-        is_bodyweight: ex.is_bodyweight ?? false,
-        is_timed: ex.is_timed ?? false,
-        per_side: ex.per_side ?? false,
-      }));
-
-      await db.from('workout_log_exercises').insert(rows);
+    // An exercise that has per-set rows keeps the summary derived from them.
+    // Before migration 235 the table does not exist: the read fails and no row is protected.
+    const { data: existingRows } = await db.from('workout_log_exercises').select('id').eq('log_id', id);
+    const existingIds = (existingRows ?? []).map((r: { id: string }) => r.id);
+    const withSets = new Set<string>();
+    if (existingIds.length > 0) {
+      const { data: setRows } = await db.from('workout_log_sets').select('log_exercise_id').in('log_exercise_id', existingIds);
+      for (const row of setRows ?? []) withSets.add((row as { log_exercise_id: string }).log_exercise_id);
     }
+
+    const refs = { exercises: exerciseRefs, equipment: equipmentRefs };
+    const result = await syncChildRows(
+      db, 'workout_log_exercises', 'log_id', id,
+      exerciseList.map((ex) => ({
+        id: ex && typeof ex === 'object' ? (ex as Record<string, unknown>).id : undefined,
+        columns: logExerciseColumns(ex, refs),
+      })),
+      { ids: withSets, keys: ROLLUP_KEYS },
+    );
+    if (!result.ok) return NextResponse.json({ error: 'Could not save the exercises' }, { status: 500 });
   }
 
   const { data } = await db
