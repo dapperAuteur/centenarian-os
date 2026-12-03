@@ -21,6 +21,8 @@ interface Props {
   points: TrendPoint[];
   /** The value with its unit, for the tooltip and the end label: "185 lb". */
   formatValue: (value: number) => string;
+  /** Counts such as reps: the axis shows whole numbers only. */
+  whole?: boolean;
 }
 
 interface TooltipProps {
@@ -41,7 +43,7 @@ function TrendTooltip({ active, payload, formatValue }: TooltipProps) {
   );
 }
 
-export default function TrendChart({ title, points, formatValue }: Props) {
+export default function TrendChart({ title, points, formatValue, whole = false }: Props) {
   const compact = points.some((p) => p.value >= 10000);
   const last = points.length - 1;
   // A single session has no span: pad a day each side so the dot sits mid-plot.
@@ -69,6 +71,7 @@ export default function TrendChart({ title, points, formatValue }: Props) {
             <YAxis
               width={44}
               domain={['auto', 'auto']}
+              allowDecimals={!whole}
               tickFormatter={(v: number) => formatTick(v, compact)}
               tick={{ fontSize: 11, fill: TEXT_SECONDARY }}
               axisLine={false}

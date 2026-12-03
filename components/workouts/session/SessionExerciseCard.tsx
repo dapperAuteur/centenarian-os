@@ -94,12 +94,23 @@ export default function SessionExerciseCard({
 
   return (
     <section aria-labelledby={headingId} className="bg-white border border-gray-200 rounded-2xl p-4 space-y-3">
-      <header>
-        <p className="text-xs font-medium text-gray-500">Exercise {position}</p>
-        <h2 id={headingId} className="text-lg font-bold text-gray-900 leading-snug">{exercise.name}</h2>
-        {exercise.substituted_for && (
-          <p className="text-xs text-fuchsia-700 mt-0.5">In place of {exercise.substituted_for}</p>
-        )}
+      <header className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-xs font-medium text-gray-600">Exercise {position}</p>
+          <h2 id={headingId} className="text-lg font-bold text-gray-900 leading-snug">{exercise.name}</h2>
+          {exercise.substituted_for && (
+            <p className="text-xs text-fuchsia-700 mt-0.5">In place of {exercise.substituted_for}</p>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={() => toggle('remove')}
+          aria-expanded={panel === 'remove'}
+          aria-label={`Remove ${exercise.name} from this workout`}
+          className="min-h-11 min-w-11 -mt-1 -mr-1 shrink-0 flex items-center justify-center rounded-lg text-gray-600 hover:bg-gray-100"
+        >
+          <Trash2 className="w-4 h-4" aria-hidden="true" />
+        </button>
       </header>
 
       {target.length > 0 && (
@@ -139,15 +150,6 @@ export default function SessionExerciseCard({
         </button>
         <button type="button" onClick={() => toggle('how')} aria-expanded={panel === 'how'} className={actionClass}>
           How to do it
-        </button>
-        <button
-          type="button"
-          onClick={() => toggle('remove')}
-          aria-expanded={panel === 'remove'}
-          aria-label={`Remove ${exercise.name} from this workout`}
-          className={`${actionClass} min-w-11 justify-center`}
-        >
-          <Trash2 className="w-4 h-4" aria-hidden="true" />
         </button>
       </div>
 
@@ -254,7 +256,8 @@ export default function SessionExerciseCard({
           <SetRow
             key={`w-${n}-${unit}`}
             idPrefix={`${exercise.id}-w${n}`}
-            label={`Warm ${n}`}
+            label={`Warm-up ${n}`}
+            shortLabel={`Warm ${n}`}
             unit={unit}
             saved={savedAt('warmup', n)}
             suggestedWeight={null}

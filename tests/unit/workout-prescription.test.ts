@@ -77,6 +77,16 @@ test('a 10% raise smaller than one step still goes up one step', () => {
   assert.deepEqual(next, { weight: 25, reps: 10, basis: 'more_weight' });
 });
 
+test('the same weight, logged in the other unit, is suggested to the nearest half', () => {
+  const lastSets = [
+    { kind: 'working' as const, weight: 120, weight_unit: 'lb' as const, reps: 10 },
+    { kind: 'working' as const, weight: 120, weight_unit: 'lb' as const, reps: 8 },
+  ];
+  assert.deepEqual(suggestNext({ lastSets, repsMin: 8, repsMax: 10, unit: 'kg' }), { weight: 54.5, reps: 9, basis: 'more_reps' });
+  // In the unit it was logged in, the number is left exactly as logged.
+  assert.deepEqual(suggestNext({ lastSets, repsMin: 8, repsMax: 10, unit: 'lb' }), { weight: 120, reps: 9, basis: 'more_reps' });
+});
+
 test('one set short of the top: same weight, more reps, never past the top', () => {
   const next = suggestNext({ lastSets: [set(185, 10), set(185, 8)], repsMin: 8, repsMax: 10, unit: 'lb' });
   assert.deepEqual(next, { weight: 185, reps: 9, basis: 'more_reps' });

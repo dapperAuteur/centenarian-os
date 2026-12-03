@@ -393,7 +393,8 @@ export default function WorkoutSessionPage() {
       <Modal isOpen={finishOpen} onClose={() => setFinishOpen(false)} title={finished ? 'Workout notes' : 'Finish workout'} size="sm">
         <div className="p-6 space-y-4">
           <p className="text-sm text-gray-700">
-            {setsDone} {setsDone === 1 ? 'set is' : 'sets are'} saved already. This {finished ? 'updates' : 'records the end time and'} how it went.
+            {setsDone === 0 ? 'No sets are saved yet.' : `${setsDone} ${setsDone === 1 ? 'set is' : 'sets are'} saved already.`}{' '}
+            This {finished ? 'updates' : 'records the end time and'} how it went.
           </p>
           <fieldset>
             <legend className="text-sm font-medium text-gray-900 mb-2">How did it feel?</legend>

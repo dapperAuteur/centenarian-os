@@ -134,8 +134,12 @@ export function suggestNext(input: {
   if (done.length === 0) return { weight: null, reps: bottom, basis: 'first_time' };
 
   const heaviest = topSet(done);
-  const lastWeight =
-    heaviest?.weight == null ? null : convertWeight(heaviest.weight, heaviest.weight_unit ?? 'lb', unit);
+  const loggedIn = heaviest?.weight_unit ?? 'lb';
+  const lastWeight = heaviest?.weight == null ? null : convertWeight(heaviest.weight, loggedIn, unit);
+  // "The same weight" is the number that was logged. Logged in the other unit,
+  // it is the nearest half: 120 lb reads 54.5 kg, not 54.43.
+  const sameWeight =
+    lastWeight == null ? null : loggedIn === unit ? Math.round(lastWeight * 100) / 100 : roundToStep(lastWeight, 0.5);
   const lowestReps = Math.min(...done.map((s) => s.reps ?? 0));
   const reachedTop = top != null && lowestReps >= top;
 
@@ -147,9 +151,5 @@ export function suggestNext(input: {
   let reps = Math.max(Math.ceil(lowestReps * factor), lowestReps + 1);
   // Below the top of the range, never ask for more than the top.
   if (top != null && !reachedTop) reps = Math.min(reps, top);
-  return {
-    weight: lastWeight == null ? null : Math.round(lastWeight * 100) / 100,
-    reps,
-    basis: 'more_reps',
-  };
+  return { weight: sameWeight, reps, basis: 'more_reps' };
 }

@@ -80,9 +80,10 @@ export default function ExerciseHistoryPanel({ exerciseId, name, since }: Props)
   const volumePoints = weighted.map((p) => ({ ...base(p), value: p.volume }));
   const totalRepPoints = points.map((p) => ({ ...base(p), value: p.total_reps }));
 
-  const best = weighted.length > 0
-    ? weighted.reduce((a, b) => ((b.top_weight as number) > (a.top_weight as number) ? b : a))
-    : points.reduce((a, b) => ((b.top_reps ?? 0) > (a.top_reps ?? 0) ? b : a));
+  // The heaviest top set; at the same weight, the one with more reps.
+  const beats = (b: HistoryPoint, a: HistoryPoint) =>
+    (b.top_weight ?? 0) > (a.top_weight ?? 0) || ((b.top_weight ?? 0) === (a.top_weight ?? 0) && (b.top_reps ?? 0) > (a.top_reps ?? 0));
+  const best = (weighted.length > 0 ? weighted : points).reduce((a, b) => (beats(b, a) ? b : a));
   const latest = points[points.length - 1];
   const anySummary = points.some((p) => p.from_summary);
 
@@ -111,7 +112,7 @@ export default function ExerciseHistoryPanel({ exerciseId, name, since }: Props)
         <TrendChart title={`Top set weight (${unit})`} points={weightPoints} formatValue={(v) => `${trimNumber(v)} ${unit}`} />
       )}
       {repPoints.length > 0 && (
-        <TrendChart title="Reps on the top set" points={repPoints} formatValue={(v) => `${v} reps`} />
+        <TrendChart title="Reps on the top set" points={repPoints} formatValue={(v) => `${v} reps`} whole />
       )}
       {volumePoints.length > 0 ? (
         <TrendChart
@@ -120,7 +121,7 @@ export default function ExerciseHistoryPanel({ exerciseId, name, since }: Props)
           formatValue={(v) => `${v.toLocaleString('en-US')} ${unit}`}
         />
       ) : (
-        <TrendChart title="Total reps over the working sets" points={totalRepPoints} formatValue={(v) => `${v} reps`} />
+        <TrendChart title="Total reps over the working sets" points={totalRepPoints} formatValue={(v) => `${v} reps`} whole />
       )}
 
       {anySummary && (

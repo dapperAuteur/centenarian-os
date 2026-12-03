@@ -12,8 +12,10 @@ import type { SaveResult, SetEntry, SetView } from './types';
 interface Props {
   /** Unique within the page; used for input ids. */
   idPrefix: string;
-  /** "Set 1", "Warm-up 2". */
+  /** "Set 1", "Warm-up 2". Read by screen readers on every control of the row. */
   label: string;
+  /** What the narrow first column shows when the label does not fit: "Warm 2". */
+  shortLabel?: string;
   unit: WeightUnit;
   saved: SetView | null;
   /** Shown as placeholders, and used when Done is pressed with nothing typed. */
@@ -37,7 +39,7 @@ const numberOrNull = (text: string): number | null => {
 const text = (value: number | null | undefined) => (value == null ? '' : trimNumber(value));
 
 export default function SetRow({
-  idPrefix, label, unit, saved, suggestedWeight, suggestedReps, isTimed, isBodyweight, showExtraReps, onSave, onRemove,
+  idPrefix, label, shortLabel, unit, saved, suggestedWeight, suggestedReps, isTimed, isBodyweight, showExtraReps, onSave, onRemove,
 }: Props) {
   const [weight, setWeight] = useState(() => (saved ? text(displayWeight(saved, unit)) : ''));
   const [reps, setReps] = useState(() => text(saved ? (isTimed ? saved.duration_sec : saved.reps) : null));
@@ -58,15 +60,14 @@ export default function SetRow({
     let r = numberOrNull(reps);
     const effort = numberOrNull(rpe);
     const more = numberOrNull(extra);
-    // Nothing typed: Done records the suggestion as it stands.
-    if (w === null && r === null) {
-      if (suggestedReps == null) {
-        setError(isTimed ? 'Enter the seconds for this set.' : 'Enter the reps for this set.');
-        return;
-      }
+    // An empty box records the suggestion shown in it, so what is on screen is
+    // what is saved: Done with nothing typed records the whole suggestion.
+    if (w === null && suggestedWeight != null) {
       w = suggestedWeight;
-      r = suggestedReps;
       setWeight(text(w));
+    }
+    if (r === null && suggestedReps != null) {
+      r = suggestedReps;
       setReps(text(r));
     }
     if ([w, r, effort, more].some((n) => Number.isNaN(n))) {
@@ -123,7 +124,7 @@ export default function SetRow({
   return (
     <div className={`rounded-xl px-2 py-1.5 ${done ? 'bg-emerald-50' : ''}`}>
       <div className="grid grid-cols-[2.75rem_1.3fr_1fr_0.9fr_auto] items-center gap-1.5">
-        <span className="text-xs font-semibold text-gray-700 leading-tight">{label}</span>
+        <span className="text-xs font-semibold text-gray-700 leading-tight">{shortLabel ?? label}</span>
         <div>
           <label htmlFor={`${idPrefix}-w`} className="sr-only">{`${label} weight in ${unit}`}</label>
           <input
