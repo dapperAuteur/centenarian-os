@@ -1,9 +1,13 @@
 // app/api/workouts/logs/export/route.ts
 // GET: export workout logs (denormalized with exercises) as CSV
+// One row per exercise. A workout logged set by set also carries its sets in
+// the last column, "Set Detail" (lib/workouts/csv-sets.ts); the Sets, Reps and
+// Weight columns stay as the one-line summary. The import reads this file back.
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { buildCsvResponse } from '@/lib/csv/helpers';
+import { encodeSetDetail } from '@/lib/workouts/csv-sets';
 
 export async function GET(request: NextRequest) {
   const supabase = await createClient();
@@ -14,24 +18,32 @@ export async function GET(request: NextRequest) {
   const from = params.get('from');
   const to = params.get('to');
 
-  let query = supabase
-    .from('workout_logs')
-    .select('*, workout_log_exercises(*)')
-    .order('date', { ascending: true });
+  const read = (exerciseColumns: string) => {
+    let query = supabase
+      .from('workout_logs')
+      .select(`*, workout_log_exercises(${exerciseColumns})`)
+      .order('date', { ascending: true });
+    if (from) query = query.gte('date', from);
+    if (to) query = query.lte('date', to);
+    return query;
+  };
 
-  if (from) query = query.gte('date', from);
-  if (to) query = query.lte('date', to);
-
-  const { data, error } = await query;
+  // Before migration 235 there is no table of sets: that read fails, and the
+  // export is written without the detail.
+  let { data, error } = await read('*, workout_log_sets(*)');
+  if (error) ({ data, error } = await read('*'));
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   const rows: string[][] = [];
   const purposeStr = (p: unknown) => Array.isArray(p) ? (p as string[]).join(';') : '';
 
-  for (const log of data || []) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  for (const log of (data || []) as any[]) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const exercises = log.workout_log_exercises as any[] | null;
+    const exercises = ((log as any).workout_log_exercises as any[] | null)
+      ?.slice()
+      .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0)) ?? null;
 
     if (exercises && exercises.length > 0) {
       for (const ex of exercises) {
@@ -64,6 +76,7 @@ export async function GET(request: NextRequest) {
           ex.is_balance ? 'true' : '',
           ex.is_unilateral ? 'true' : '',
           ex.notes || '',
+          encodeSetDetail(ex.workout_log_sets ?? []),
         ]);
       }
     } else {
@@ -76,6 +89,7 @@ export async function GET(request: NextRequest) {
         '', '', '', '', '', '', '', '', '', '', '', '', '', '',
         '', '', '', '', '', '', '', '',
         log.notes || '',
+        '',
       ]);
     }
   }
@@ -87,7 +101,7 @@ export async function GET(request: NextRequest) {
       'RPE', 'Tempo', 'Percent of Max', 'Distance Miles', 'Hold Sec',
       'Phase', 'Side', 'Feeling',
       'Circuit', 'Negative', 'Isometric', 'To Failure', 'Superset', 'Superset Group',
-      'Balance', 'Unilateral', 'Notes',
+      'Balance', 'Unilateral', 'Notes', 'Set Detail',
     ],
     rows,
     'centenarianos-workouts-export.csv',

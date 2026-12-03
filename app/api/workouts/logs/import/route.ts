@@ -7,6 +7,10 @@
 // "already logged", so importing one file twice adds nothing. allowRepeats:
 // true imports it anyway (a real second session). dryRun: true (or ?dryRun=1)
 // only counts. Existing logs are read page by page, past the row cap.
+//
+// A file from the workout export imports as it is: its headers are renamed
+// (lib/workouts/csv-sets.ts), and a "Set Detail" cell becomes per-set rows,
+// with the exercise's one-line summary taken from those sets.
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
@@ -14,6 +18,9 @@ import { createClient as createServiceClient } from '@supabase/supabase-js';
 import { MAX_IMPORT_ROWS, validateDate } from '@/lib/csv/helpers';
 import { FitnessImportError } from '@/lib/fitness-import/db';
 import { describeWorkoutCounts, loadLoggedWorkouts, splitLoggedWorkouts } from '@/lib/fitness-import/workouts';
+import { decodeSetDetail, normalizeWorkoutCsvRow, type CsvSet } from '@/lib/workouts/csv-sets';
+import { rollupSets } from '@/lib/workouts/prescription';
+import { NOT_READY_MESSAGE, perSetReady } from '@/lib/workouts/session-server';
 
 function getDb() {
   return createServiceClient(
@@ -47,6 +54,8 @@ interface ParsedExercise {
   is_balance: boolean;
   is_unilateral: boolean;
   notes: string | null;
+  /** From the "Set Detail" cell; empty when the row has none. */
+  sets: CsvSet[];
 }
 
 interface ParsedRow {
@@ -85,7 +94,7 @@ export async function POST(request: NextRequest) {
   let skipped = 0;
 
   for (let i = 0; i < rows.length; i++) {
-    const row = rows[i];
+    const row = normalizeWorkoutCsvRow(rows[i] ?? {});
 
     // Validate required: name
     const name = row.name?.trim();
@@ -110,6 +119,10 @@ export async function POST(request: NextRequest) {
 
     let exercise: ParsedExercise | null = null;
     if (exerciseName) {
+      const detail = decodeSetDetail(row.set_detail);
+      if (detail.error) {
+        errors.push(`Row ${i + 1}: the set detail was not read (${detail.error}) "${exerciseName}" is imported as one line.`);
+      }
       exercise = {
         name: exerciseName,
         video_url: row.video_url?.trim() || null,
@@ -135,6 +148,7 @@ export async function POST(request: NextRequest) {
         is_balance: parseBool(row.is_balance),
         is_unilateral: parseBool(row.is_unilateral),
         notes: row.notes?.trim() || null,
+        sets: detail.sets,
       };
     }
 
@@ -248,6 +262,15 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  // Per-set rows need the table from migration 235. Without it the workouts
+  // still import, as one line per exercise, and the result says so.
+  const hasSetDetail = toInsert.some((group) => group.exercises.some((ex) => ex.sets.length > 0));
+  const keepSets = hasSetDetail && (await perSetReady(db));
+  if (hasSetDetail && !keepSets) {
+    errors.unshift(`The per-set detail in this file was left out. ${NOT_READY_MESSAGE}`);
+  }
+  let setsImported = 0;
+
   // Insert workout_logs and their exercises
   let imported = 0;
 
@@ -273,41 +296,73 @@ export async function POST(request: NextRequest) {
 
     // Insert exercises
     if (group.exercises.length > 0) {
-      const exerciseRows = group.exercises.map((ex, i) => ({
-        log_id: log.id,
-        name: ex.name,
-        exercise_id: exerciseMap.get(ex.name.toLowerCase())?.id || null,
-        sets_completed: ex.sets_completed,
-        reps_completed: ex.reps_completed,
-        weight_lbs: ex.weight_lbs,
-        duration_sec: ex.duration_sec,
-        rest_sec: ex.rest_sec ?? 60,
-        sort_order: i,
-        notes: ex.notes,
-        rpe: ex.rpe,
-        tempo: ex.tempo,
-        percent_of_max: ex.percent_of_max,
-        distance_miles: ex.distance_miles,
-        hold_sec: ex.hold_sec,
-        phase: ex.phase,
-        side: ex.side,
-        feeling: ex.feeling,
-        is_circuit: ex.is_circuit,
-        is_negative: ex.is_negative,
-        is_isometric: ex.is_isometric,
-        to_failure: ex.to_failure,
-        is_superset: ex.is_superset,
-        superset_group: ex.superset_group,
-        is_balance: ex.is_balance,
-        is_unilateral: ex.is_unilateral,
-      }));
+      const exerciseRows = group.exercises.map((ex, i) => {
+        // With sets, the one-line summary comes from them, so the two agree.
+        const rollup = keepSets && ex.sets.length > 0 ? rollupSets(ex.sets) : null;
+        const fromSets = rollup != null && rollup.sets_completed != null;
+        const working = ex.sets.filter((s) => s.kind === 'working').length;
+        return {
+          log_id: log.id,
+          name: ex.name,
+          exercise_id: exerciseMap.get(ex.name.toLowerCase())?.id || null,
+          sets_completed: fromSets ? rollup.sets_completed : ex.sets_completed,
+          reps_completed: fromSets ? rollup.reps_completed : ex.reps_completed,
+          weight_lbs: fromSets ? rollup.weight_lbs : ex.weight_lbs,
+          // The column exists only after migration 235, so it is named only then.
+          ...(keepSets ? { sets_planned: working > 0 ? working : null } : {}),
+          duration_sec: ex.duration_sec,
+          rest_sec: ex.rest_sec ?? 60,
+          sort_order: i,
+          notes: ex.notes,
+          rpe: ex.rpe,
+          tempo: ex.tempo,
+          percent_of_max: ex.percent_of_max,
+          distance_miles: ex.distance_miles,
+          hold_sec: ex.hold_sec,
+          phase: ex.phase,
+          side: ex.side,
+          feeling: ex.feeling,
+          is_circuit: ex.is_circuit,
+          is_negative: ex.is_negative,
+          is_isometric: ex.is_isometric,
+          to_failure: ex.to_failure,
+          is_superset: ex.is_superset,
+          superset_group: ex.superset_group,
+          is_balance: ex.is_balance,
+          is_unilateral: ex.is_unilateral,
+        };
+      });
 
-      const { error: exErr } = await db
+      const { data: insertedRows, error: exErr } = await db
         .from('workout_log_exercises')
-        .insert(exerciseRows);
+        .insert(exerciseRows)
+        .select('id, sort_order');
 
       if (exErr) {
         errors.push(`Exercises for "${group.name}" on ${group.date}: ${exErr.message}`);
+      } else if (keepSets) {
+        const idAt = new Map((insertedRows ?? []).map((r: { id: string; sort_order: number }) => [r.sort_order, r.id]));
+        const setRows = group.exercises.flatMap((ex, i) => {
+          const rowId = idAt.get(i);
+          if (!rowId) return [];
+          return ex.sets.map((s) => ({
+            log_exercise_id: rowId,
+            user_id: user.id,
+            kind: s.kind,
+            set_number: s.set_number,
+            weight: s.weight,
+            weight_unit: s.weight_unit,
+            reps: s.reps,
+            duration_sec: s.duration_sec,
+            rpe: s.rpe,
+            extra_reps: s.extra_reps,
+          }));
+        });
+        if (setRows.length > 0) {
+          const { error: setErr } = await db.from('workout_log_sets').insert(setRows);
+          if (setErr) errors.push(`Sets for "${group.name}" on ${group.date} were not saved: ${setErr.message}`);
+          else setsImported += setRows.length;
+        }
       }
     }
 
@@ -321,7 +376,8 @@ export async function POST(request: NextRequest) {
     ...counts,
     imported,
     skipped,
+    sets_imported: setsImported,
     errors: errors.length > 0 ? errors.slice(0, 10) : undefined,
-    message: `${describeWorkoutCounts(counts, false)}.`,
+    message: `${describeWorkoutCounts(counts, false)}.${setsImported > 0 ? ` ${setsImported} ${setsImported === 1 ? 'set was' : 'sets were'} imported with them.` : ''}`,
   });
 }
