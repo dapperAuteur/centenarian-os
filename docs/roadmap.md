@@ -3,12 +3,13 @@ app: centenarianos
 name: CentenarianOS
 stage: live
 url: https://www.centenarianos.com
-updated: 2026-12-02
+updated: 2026-12-03
 ---
 
 ## Live now
 - Correlations, retrospective and weekly review across health, habits, focus, nutrition and finance
 - Planner, workouts, exercises, recipes, metrics and the Centenarian Engine
+- Set-by-set workout logging with last time, suggested next weight, rest timer and history graphs; system exercise library of about 180 with search by other names
 - Finance from statement CSV and PDF import, transfer tracking, budgets from history and vendor bills
 - One-way Google Calendar sync
 - Income and work-schedule events received from Work.WitUS
@@ -19,7 +20,7 @@ updated: 2026-12-02
 - Decomposition into one job per app (plan 49): Work.WitUS separation is partly done (plan 55)
 - Media to Stream.WitUS (plan 49, Stage 1): export in 500-row parts for Stream's import limit, no likes or shares on media, export link on the Data Hub (branch feat/media-retire-to-stream); then a production export and import hand check (witus task 146)
 - RideWitUS endpoints and events (plan 70, wave 1): tracked contract at docs/integrations/ridewitus-contract.md with shared signing test vectors; the calendar activity feed now goes through the outbox (retried when RideWitUS is down) and RideWitUS Sync now can re-send calendar events
-- Workout programs and per-set logging (plans 71 to 73), built and waiting on one merge (bundle `bundle/workouts-2026-12-02`, task 94). Library: about 180 system exercises with search by other names, 30 more gym equipment items, system exercises offered in the workout forms, and forms that ask before discarding entries (migration 234). Per-set logging: a set-by-set workout screen with last time, a suggested next weight or reps, a rest timer, swaps and pounds or kilograms; a set-by-set plan on template exercises; a Progress page with history graphs; CSV export and import that carry every set (migration 235; switched off, with a notice, until it is applied). Still to build: multi-week programs, sharing logs with a trainer
+- Workout programs (plans 72 to 74), waiting on one merge (bundle `bundle/workouts-2026-12-03`, task 95): fixes from first use (last time, other-name search, plan fields in view, added load, editable duration, help ingest button), Progress for any window and by workout, multi-week programs with an import file and a program page (migrations 236, 237). Next: repeating groups (plan 74, waiting on a choice), sharing logs with a trainer
 
 ## Next
 - Confirm the Work.WitUS database separation and update the database section of this repo's docs

@@ -186,7 +186,13 @@ Click any log card on the History tab to see the full detail page. This shows al
 
 ### Seeing Your Progress
 
-Click **Progress** on the Workouts hub. Choose a period and an exercise. The page shows your working sets and volume (weight × reps) for each week, then the chosen exercise over time: the weight of its top set, the reps on that set, and its volume. Each graph has a table of the same numbers. Workouts logged with one line per exercise are included, read as equal sets.",markdown
+Click **Progress** on the Workouts hub. Choose a period: the last few weeks, **All time**, or **Choose dates** for your own start and end. The page shows your working sets and volume (weight × reps) for each week, or each month for long periods. Then pick **By exercise** to follow one exercise over time (the weight of its top set, the reps on that set, and its volume), or **By workout** to compare every session of one workout: volume, sets and minutes per session. Each graph has a table of the same numbers. Workouts logged with one line per exercise are included, read as equal sets. The History tab has the same period choice.
+
+---
+
+### Programs
+
+A program schedules workouts by week and day. Press **Import a program** in the Programs section, choose a program file, check what it will create, and press **Import**. Open the program to see **Up next** and each week's days, and press **Start** on a day to log it set by set. Finished days are ticked, so the program always knows what comes next.",markdown
 Advanced Training,2,1,Enhanced Fields,text,360,true,,"The basic sets/reps/weight fields cover most sessions. But if you want to track your training with the precision of a coach, the Enhanced Fields give you over a dozen additional data points per exercise. Every exercise row in both templates and logs has a collapsible **Advanced** section — click to expand it.
 
 ---
