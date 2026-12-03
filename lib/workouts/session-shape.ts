@@ -195,6 +195,14 @@ export interface LastSession {
 
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
+/** The same movement: by library exercise when both have one, otherwise by name. */
+export function sameExercise(
+  a: { name: string; exercise_id: string | null },
+  b: { name: string; exercise_id: string | null },
+): boolean {
+  return a.exercise_id && b.exercise_id ? a.exercise_id === b.exercise_id : sameName(a.name, b.name);
+}
+
 /** Sets for an exercise that was logged as one line: N equal sets. */
 export function setsFromSummary(prior: Pick<PriorExercise, 'sets_completed' | 'reps_completed' | 'weight_lbs'>): LoggedSet[] {
   const count = Math.min(prior.sets_completed ?? (prior.reps_completed != null ? 1 : 0), MAX_SETS_PER_EXERCISE);
@@ -218,11 +226,7 @@ export function findLastSession(
 ): LastSession | null {
   let best: { prior: PriorExercise; sets: LoggedSet[]; fromSummary: boolean } | null = null;
   for (const prior of priors) {
-    const matches =
-      exercise.exercise_id && prior.exercise_id
-        ? exercise.exercise_id === prior.exercise_id
-        : sameName(exercise.name, prior.name);
-    if (!matches) continue;
+    if (!sameExercise(exercise, prior)) continue;
     const logged = prior.sets.filter((s) => s.kind === 'working' && s.reps != null);
     const sets = logged.length > 0 ? prior.sets : setsFromSummary(prior);
     if (sets.length === 0) continue;
