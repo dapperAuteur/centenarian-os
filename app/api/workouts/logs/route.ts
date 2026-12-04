@@ -1,6 +1,7 @@
 // app/api/workouts/logs/route.ts
 // GET: list workout log history
 // POST: log a workout (optionally from template)
+// GET ?limit=&offset=&from=&to=: the user's workouts, newest first, optionally within dates
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
@@ -23,12 +24,21 @@ export async function GET(request: NextRequest) {
   const limit = Math.min(Number(request.nextUrl.searchParams.get('limit') ?? 50), 100);
   const offset = Number(request.nextUrl.searchParams.get('offset') ?? 0);
 
-  const { data, error } = await db
+  // Optional window, inclusive: ?from=YYYY-MM-DD&to=YYYY-MM-DD.
+  const isDate = (v: string | null): v is string => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v);
+  const from = request.nextUrl.searchParams.get('from');
+  const to = request.nextUrl.searchParams.get('to');
+
+  let query = db
     .from('workout_logs')
     .select('*, workout_log_exercises(*)')
     .eq('user_id', user.id)
     .order('date', { ascending: false })
+    .order('started_at', { ascending: false, nullsFirst: false })
     .range(offset, offset + limit - 1);
+  if (isDate(from)) query = query.gte('date', from);
+  if (isDate(to)) query = query.lte('date', to);
+  const { data, error } = await query;
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json(data ?? []);

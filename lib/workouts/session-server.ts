@@ -9,6 +9,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { checkOwned, ownedIds, isUuid } from '@/lib/auth/ownership';
 import { insertChildRows, logExerciseColumns, referencedExerciseIds } from './exercise-rows';
+import { ownedProgramDay } from './program-server';
+import { storedBlocks } from './blocks-server';
 import { rollupSets, type WeightUnit } from './prescription';
 import {
   exerciseHistory,
@@ -17,13 +19,16 @@ import {
   parseSetInput,
   sameExercise,
   templateRowToLogInput,
-  weeklyTotals,
+  periodTotals,
+  sessionTotals,
   MAX_SETS_PER_EXERCISE,
   type HistoryPoint,
   type LastSession,
   type LoggedSet,
   type PriorExercise,
-  type WeekTotal,
+  type PeriodBucket,
+  type PeriodTotal,
+  type SessionTotal,
 } from './session-shape';
 
 type Row = Record<string, unknown>;
@@ -36,10 +41,8 @@ export const NOT_READY_MESSAGE =
   'Per-set logging is not switched on yet: its database update (migration 235) has not been applied. You can still log this workout with Quick Log.';
 
 const ID_CHUNK = 100;
-/** How many of the most recent workouts "last time" looks back through. */
-const LAST_TIME_LOOKBACK = 200;
 /** Most workouts a history graph reads. */
-const HISTORY_LOG_LIMIT = 1000;
+const HISTORY_LOG_LIMIT = 10000;
 
 function chunks<T>(items: readonly T[], size: number): T[][] {
   const out: T[][] = [];
@@ -76,9 +79,20 @@ export async function saveWeightUnit(db: SupabaseClient, userId: string, unit: u
 export async function startSession(
   db: SupabaseClient,
   userId: string,
-  input: { template_id?: unknown; name?: unknown; date?: unknown },
+  input: { template_id?: unknown; name?: unknown; date?: unknown; program_day_id?: unknown },
 ): Promise<Outcome<{ id: string }>> {
   if (!(await perSetReady(db))) return fail(409, NOT_READY_MESSAGE, 'per_set_not_ready');
+
+  // A day of one of the user's programs: its template is the plan, and the log is linked to the day.
+  let programDay: Exclude<Awaited<ReturnType<typeof ownedProgramDay>>, 'failed'> = null;
+  if (input.program_day_id != null && input.program_day_id !== '') {
+    const found = await ownedProgramDay(db, userId, input.program_day_id);
+    if (found === 'failed') return fail(500, 'Could not start the workout');
+    if (!found) return fail(404, 'That program day was not found.');
+    programDay = found;
+    input = { ...input, template_id: found.template_id ?? undefined };
+  }
+  const day = programDay;
 
   let template: Row | null = null;
   if (input.template_id != null && input.template_id !== '') {
@@ -87,7 +101,8 @@ export async function startSession(
     if (!allowed.allowed) return fail(404, 'That workout template was not found.');
     const { data, error } = await db
       .from('workout_templates')
-      .select('id, user_id, name, purpose, use_count, workout_template_exercises(*)')
+      // '*' so the blocks column (migration 238) comes along once it exists.
+      .select('*, workout_template_exercises(*)')
       .eq('id', input.template_id as string)
       .maybeSingle();
     if (error) return fail(500, 'Could not start the workout');
@@ -95,7 +110,8 @@ export async function startSession(
     if (!template) return fail(404, 'That workout template was not found.');
   }
 
-  const name = (typeof input.name === 'string' && input.name.trim()) || (template?.name as string | undefined) || 'Workout';
+  const dayName = day ? `${day.label || (template?.name as string | undefined) || 'Workout'} (week ${day.week_number}, day ${day.day_number})` : null;
+  const name = (typeof input.name === 'string' && input.name.trim()) || dayName || (template?.name as string | undefined) || 'Workout';
   const date = typeof input.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(input.date)
     ? input.date
     : new Date().toISOString().slice(0, 10);
@@ -104,6 +120,7 @@ export async function startSession(
     .slice()
     .sort((a, b) => Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0));
   const inputs = templateRows.map(templateRowToLogInput);
+  const templateBlocks = storedBlocks(template);
 
   // A public template can hold its author's exercise and equipment ids. Each is
   // kept only when this user may reference it, as when logging a workout.
@@ -122,6 +139,9 @@ export async function startSession(
       date,
       started_at: new Date().toISOString(),
       purpose: Array.isArray(template?.purpose) ? template.purpose : [],
+      ...(day ? { program_day_id: day.id } : {}),
+      // The template's blocks, copied so later edits to the template leave this workout as it was.
+      ...(templateBlocks.length > 0 ? { blocks: templateBlocks } : {}),
     })
     .select('id')
     .maybeSingle();
@@ -162,25 +182,51 @@ interface LogRef {
   name: string;
   date: string;
   started_at: string | null;
+  template_id?: string | null;
+  duration_min?: number | null;
+  overall_feeling?: number | null;
 }
+
+/** The most rows one PostgREST read returns; longer reads go page by page. */
+const PAGE = 1000;
 
 async function loadLogRefs(
   db: SupabaseClient,
   userId: string,
-  options: { onOrBefore?: string; onOrAfter?: string; excludeId?: string; limit: number },
+  options: { onOrBefore?: string; onOrAfter?: string; excludeId?: string; templateId?: string; limit: number },
 ): Promise<LogRef[]> {
-  let query = db
+  const out: LogRef[] = [];
+  for (let start = 0; start < options.limit; start += PAGE) {
+    let query = db
+      .from('workout_logs')
+      .select('id, name, date, started_at, template_id, duration_min, overall_feeling')
+      .eq('user_id', userId)
+      .order('date', { ascending: false })
+      .order('started_at', { ascending: false, nullsFirst: false })
+      .order('id', { ascending: true })
+      .range(start, Math.min(start + PAGE, options.limit) - 1);
+    if (options.onOrBefore) query = query.lte('date', options.onOrBefore);
+    if (options.onOrAfter) query = query.gte('date', options.onOrAfter);
+    if (options.excludeId) query = query.neq('id', options.excludeId);
+    if (options.templateId) query = query.eq('template_id', options.templateId);
+    const { data } = await query;
+    const page = (data ?? []) as LogRef[];
+    out.push(...page);
+    if (page.length < Math.min(PAGE, options.limit - start)) break;
+  }
+  return out;
+}
+
+/** The date of the user's first workout, for an all-time range. */
+async function firstWorkoutDate(db: SupabaseClient, userId: string): Promise<string | null> {
+  const { data } = await db
     .from('workout_logs')
-    .select('id, name, date, started_at')
+    .select('date')
     .eq('user_id', userId)
-    .order('date', { ascending: false })
-    .order('started_at', { ascending: false, nullsFirst: false })
-    .limit(options.limit);
-  if (options.onOrBefore) query = query.lte('date', options.onOrBefore);
-  if (options.onOrAfter) query = query.gte('date', options.onOrAfter);
-  if (options.excludeId) query = query.neq('id', options.excludeId);
-  const { data } = await query;
-  return (data ?? []) as LogRef[];
+    .order('date', { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  return (data as { date?: string } | null)?.date ?? null;
 }
 
 const EXERCISE_COLUMNS = 'id, log_id, name, exercise_id, sets_completed, reps_completed, weight_lbs';
@@ -214,8 +260,13 @@ async function loadPriors(
     }
   }
 
+  return attachSets(db, [...found.values()].map((row) => ({ row, log: byLog.get(row.log_id as string)! })));
+}
+
+/** Each logged exercise with its sets, as the history and "last time" rules read them. */
+async function attachSets(db: SupabaseClient, items: { row: Row; log: LogRef }[]): Promise<PriorExercise[]> {
   const setsByExercise = new Map<string, LoggedSet[]>();
-  for (const group of chunks([...found.keys()], ID_CHUNK)) {
+  for (const group of chunks(items.map((i) => i.row.id as string), ID_CHUNK)) {
     // Fails before migration 235: every workout then reads as logged in one line.
     const { data } = await db
       .from('workout_log_sets')
@@ -237,8 +288,7 @@ async function loadPriors(
     }
   }
 
-  return [...found.values()].map((row) => {
-    const log = byLog.get(row.log_id as string)!;
+  return items.map(({ row, log }) => {
     return {
       log_exercise_id: row.id as string,
       log_id: log.id,
@@ -253,6 +303,45 @@ async function loadPriors(
       sets: setsByExercise.get(row.id as string) ?? [],
     };
   });
+}
+
+/** `name` as an exact, case-insensitive ILIKE pattern: % and _ match only themselves. */
+const exactILike = (name: string) => name.replace(/[\\%_]/g, (c) => `\\${c}`);
+
+/**
+ * Every logged exercise of this user that is the given library exercise or has
+ * one of the given names (any case), with its sets. Read straight from the
+ * exercises with their workout joined, so no count of recent workouts limits
+ * how far back it reaches.
+ */
+async function loadMatchingPriors(
+  db: SupabaseClient,
+  userId: string,
+  match: { exerciseIds: readonly string[]; names: readonly string[] },
+  options: { onOrBefore?: string; excludeLogId?: string } = {},
+): Promise<PriorExercise[]> {
+  const base = () => {
+    let query = db
+      .from('workout_log_exercises')
+      .select(`${EXERCISE_COLUMNS}, workout_logs!inner(id, name, date, started_at, user_id)`)
+      .eq('workout_logs.user_id', userId);
+    if (options.onOrBefore) query = query.lte('workout_logs.date', options.onOrBefore);
+    if (options.excludeLogId) query = query.neq('log_id', options.excludeLogId);
+    return query;
+  };
+  const queries = [];
+  for (const group of chunks([...new Set(match.exerciseIds)], ID_CHUNK)) queries.push(base().in('exercise_id', group));
+  const names = [...new Map(match.names.map((n) => [n.trim().toLowerCase(), n.trim()])).values()].filter(Boolean);
+  for (const name of names) queries.push(base().ilike('name', exactILike(name)));
+
+  const found = new Map<string, { row: Row; log: LogRef }>();
+  for (const { data } of await Promise.all(queries)) {
+    for (const row of (data ?? []) as Row[]) {
+      const log = row.workout_logs as LogRef | null;
+      if (log) found.set(row.id as string, { row, log });
+    }
+  }
+  return attachSets(db, [...found.values()]);
 }
 
 // ── The session view ────────────────────────────────────────────────────────────
@@ -270,6 +359,8 @@ export interface SessionExercise extends Row {
 export interface SessionView {
   log: Row;
   unit: WeightUnit;
+  /** The suggested-next percent: the program's when the workout is a program day, else 10. */
+  progression_percent: number;
   exercises: SessionExercise[];
 }
 
@@ -319,28 +410,35 @@ export async function loadSession(db: SupabaseClient, userId: string, logId: str
   // exercise has a match or the lookback runs out.
   const exerciseIds = [...new Set(rows.map((r) => r.exercise_id).filter(isUuid))];
   const names = [...new Set(rows.map((r) => String(r.name ?? '')).filter(Boolean))];
-  const earlier = await loadLogRefs(db, userId, {
+  const priors = await loadMatchingPriors(db, userId, { exerciseIds, names }, {
     onOrBefore: (log as Row).date as string,
-    excludeId: logId,
-    limit: LAST_TIME_LOOKBACK,
+    excludeLogId: logId,
   });
   const lastByRow = new Map<string, LastSession>();
-  for (const group of chunks(earlier, ID_CHUNK)) {
-    const priors = await loadPriors(db, group, { exerciseIds, names });
-    for (const row of rows) {
-      if (lastByRow.has(row.id as string)) continue;
-      const last = findLastSession({ name: String(row.name ?? ''), exercise_id: (row.exercise_id as string | null) ?? null }, priors);
-      if (last) lastByRow.set(row.id as string, last);
-    }
-    if (lastByRow.size === rows.length) break;
+  for (const row of rows) {
+    const last = findLastSession({ name: String(row.name ?? ''), exercise_id: (row.exercise_id as string | null) ?? null }, priors);
+    if (last) lastByRow.set(row.id as string, last);
   }
 
   const unit = await loadWeightUnit(db, userId);
+  let progressionPercent = 10;
+  const programDayId = (log as Row).program_day_id;
+  if (isUuid(programDayId)) {
+    const { data: day } = await db
+      .from('workout_program_days')
+      .select('workout_programs!inner(user_id, progression_percent)')
+      .eq('id', programDayId)
+      .eq('workout_programs.user_id', userId)
+      .maybeSingle();
+    const percent = Number((day as { workout_programs?: { progression_percent?: unknown } } | null)?.workout_programs?.progression_percent);
+    if (Number.isFinite(percent) && percent > 0) progressionPercent = percent;
+  }
   return {
     ok: true,
     value: {
       log: log as Row,
       unit,
+      progression_percent: progressionPercent,
       exercises: rows.map((row) => {
         const planRow = isUuid(row.template_exercise_id) ? plan.get(row.template_exercise_id) : undefined;
         return {
@@ -540,18 +638,43 @@ export interface ExerciseOption {
   last_date: string;
 }
 
-export interface HistorySummary {
-  unit: WeightUnit;
-  weeks: WeekTotal[];
-  exercises: ExerciseOption[];
+export interface WorkoutOption {
+  /** The template's id, or "name:<name>" for workouts logged without a template. */
+  key: string;
+  name: string;
+  template_id: string | null;
+  sessions: number;
+  last_date: string;
 }
 
-/** Weekly totals and the list of exercises done, over the last `weeks` weeks. */
-export async function loadHistorySummary(db: SupabaseClient, userId: string, weeks: number, today: string): Promise<HistorySummary> {
+export interface HistorySummary {
+  unit: WeightUnit;
+  from: string;
+  to: string;
+  bucket: PeriodBucket;
+  periods: PeriodTotal[];
+  exercises: ExerciseOption[];
+  workouts: WorkoutOption[];
+}
+
+/** A YYYY-MM-DD string, or null. */
+const asDate = (value: unknown): string | null =>
+  typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null;
+
+/**
+ * Totals per week or month from `from` to `to`, and the exercises and
+ * workouts done in that time. With no `from`, the range starts at the
+ * user's first workout (all time).
+ */
+export async function loadHistorySummary(
+  db: SupabaseClient,
+  userId: string,
+  range: { from?: unknown; to: string },
+): Promise<HistorySummary> {
   const unit = await loadWeightUnit(db, userId);
-  const from = new Date(`${today}T00:00:00Z`);
-  from.setUTCDate(from.getUTCDate() - 7 * weeks);
-  const logs = await loadLogRefs(db, userId, { onOrAfter: from.toISOString().slice(0, 10), onOrBefore: today, limit: HISTORY_LOG_LIMIT });
+  const to = range.to;
+  const from = asDate(range.from) ?? (await firstWorkoutDate(db, userId)) ?? to;
+  const logs = await loadLogRefs(db, userId, { onOrAfter: from, onOrBefore: to, limit: HISTORY_LOG_LIMIT });
   const priors = await loadPriors(db, logs);
 
   const points: HistoryPoint[] = [];
@@ -569,12 +692,73 @@ export async function loadHistorySummary(db: SupabaseClient, userId: string, wee
     }
     options.set(key, option);
   }
+
+  // Workouts, grouped by template (or by name for ones logged without one).
+  const workouts = new Map<string, WorkoutOption>();
+  for (const log of logs) {
+    const key = log.template_id ?? `name:${log.name.trim().toLowerCase()}`;
+    const option = workouts.get(key) ?? { key, name: log.name, template_id: log.template_id ?? null, sessions: 0, last_date: log.date };
+    option.sessions += 1;
+    if (log.date >= option.last_date) {
+      option.last_date = log.date;
+      option.name = log.name;
+    }
+    workouts.set(key, option);
+  }
+
+  const { bucket, periods } = periodTotals(points, from, to);
   return {
     unit,
-    weeks: weeklyTotals(points, weeks, today),
+    from,
+    to,
+    bucket,
+    periods,
     exercises: [...options.values()]
       .map(({ logs: seen, ...option }) => ({ ...option, sessions: seen.size }))
       .sort((a, b) => b.sessions - a.sessions || a.name.localeCompare(b.name)),
+    workouts: [...workouts.values()].sort((a, b) => b.sessions - a.sessions || a.name.localeCompare(b.name)),
+  };
+}
+
+/**
+ * Every session of one workout from `from` to `to` (all time when `from` is
+ * empty): its totals, and each of its exercises' points so one exercise can
+ * be followed within that workout. `key` is a template id, or "name:<name>"
+ * for a workout logged without a template.
+ */
+export async function loadWorkoutSessions(
+  db: SupabaseClient,
+  userId: string,
+  key: string,
+  range: { from?: unknown; to: string },
+): Promise<{ unit: WeightUnit; sessions: SessionTotal[]; exercises: { name: string; exercise_id: string | null; points: HistoryPoint[] }[] }> {
+  const unit = await loadWeightUnit(db, userId);
+  const from = asDate(range.from) ?? undefined;
+  const byName = key.startsWith('name:') ? key.slice(5) : null;
+  if (!byName && !isUuid(key)) return { unit, sessions: [], exercises: [] };
+  let logs = await loadLogRefs(db, userId, {
+    onOrAfter: from,
+    onOrBefore: range.to,
+    templateId: byName ? undefined : key,
+    limit: HISTORY_LOG_LIMIT,
+  });
+  if (byName) logs = logs.filter((l) => !l.template_id && l.name.trim().toLowerCase() === byName);
+  const priors = await loadPriors(db, logs);
+  const points = priors.map((p) => ({ prior: p, point: historyPoint(p, unit) })).filter((x) => x.point !== null) as { prior: PriorExercise; point: HistoryPoint }[];
+
+  const byExercise = new Map<string, { name: string; exercise_id: string | null; priors: PriorExercise[] }>();
+  for (const { prior } of points) {
+    const k = prior.exercise_id ?? `name:${prior.name.trim().toLowerCase()}`;
+    const entry = byExercise.get(k) ?? { name: prior.name, exercise_id: prior.exercise_id, priors: [] };
+    entry.priors.push(prior);
+    byExercise.set(k, entry);
+  }
+  return {
+    unit,
+    sessions: sessionTotals(logs, points.map((x) => x.point)),
+    exercises: [...byExercise.values()]
+      .map((e) => ({ name: e.name, exercise_id: e.exercise_id, points: exerciseHistory(e.priors, unit) }))
+      .sort((a, b) => b.points.length - a.points.length || a.name.localeCompare(b.name)),
   };
 }
 
@@ -585,11 +769,10 @@ export async function loadExerciseHistory(
   exercise: { exercise_id?: string | null; name?: string | null },
 ): Promise<{ unit: WeightUnit; points: HistoryPoint[] }> {
   const unit = await loadWeightUnit(db, userId);
-  const logs = await loadLogRefs(db, userId, { limit: HISTORY_LOG_LIMIT });
   const exerciseIds = isUuid(exercise.exercise_id) ? [exercise.exercise_id] : [];
   const names = exercise.name?.trim() ? [exercise.name.trim()] : [];
   if (exerciseIds.length === 0 && names.length === 0) return { unit, points: [] };
-  const priors = await loadPriors(db, logs, { exerciseIds, names });
+  const priors = await loadMatchingPriors(db, userId, { exerciseIds, names });
   const target = { name: names[0] ?? '', exercise_id: exerciseIds[0] ?? null };
   // The same matching rule as "last time": by library exercise when both have one.
   return { unit, points: exerciseHistory(priors.filter((prior) => sameExercise(target, prior)), unit) };

@@ -1,0 +1,60 @@
+{
+  "format": "centenarianos-workouts/1",
+  "templates": [
+    {
+      "key": "full-body-a",
+      "name": "Sample Full Body A",
+      "description": "A sample workout. Change the exercises, sets and reps to your own.",
+      "exercises": [
+        { "name": "Goblet Squat", "sets": 3, "reps_min": 8, "reps_max": 12, "rest_sec_min": 90, "rest_sec_max": 120, "warmup_sets_min": 1, "warmup_sets_max": 2, "substitutions": ["Bodyweight Squat"] },
+        { "name": "Dumbbell Bench Press", "sets": 3, "reps_min": 8, "reps_max": 12, "rest_sec_min": 90, "rest_sec_max": 120, "substitutions": ["Push-up"] },
+        { "kind": "superset", "label": "Pull and core", "rounds": 3, "rest_between_rounds_sec": 90, "exercises": [
+          { "name": "Dumbbell Row", "reps_min": 10, "reps_max": 12, "per_side": true },
+          { "name": "Plank", "is_timed": true, "duration_sec": 30, "is_bodyweight": true }
+        ] }
+      ]
+    },
+    {
+      "key": "full-body-b",
+      "name": "Sample Full Body B",
+      "exercises": [
+        { "name": "Dumbbell Romanian Deadlift", "sets": 3, "reps_min": 8, "reps_max": 12, "rest_sec_min": 90, "rest_sec_max": 120 },
+        { "name": "Dumbbell Shoulder Press", "sets": 3, "reps_min": 8, "reps_max": 12, "rest_sec_min": 90, "rest_sec_max": 120 },
+        { "kind": "emom", "label": "Finisher", "interval_sec": 60, "time_cap_sec": 360, "exercises": [
+          { "name": "Bodyweight Squat", "reps": 12, "is_bodyweight": true },
+          { "name": "Push-up", "reps": 8, "is_bodyweight": true }
+        ] }
+      ]
+    },
+    {
+      "key": "conditioning",
+      "name": "Sample Conditioning",
+      "exercises": [
+        { "kind": "intervals", "label": "Intervals", "rounds": 3, "work_sec": 40, "rest_sec": 20, "rest_between_rounds_sec": 60, "exercises": [
+          { "name": "Jumping Jack", "is_bodyweight": true },
+          { "name": "Mountain Climber", "is_bodyweight": true },
+          { "name": "Glute Bridge", "is_bodyweight": true }
+        ] },
+        { "kind": "amrap", "label": "Last push", "time_cap_sec": 300, "exercises": [
+          { "name": "Bodyweight Squat", "reps": 10, "is_bodyweight": true },
+          { "name": "Push-up", "reps": 5, "is_bodyweight": true }
+        ] }
+      ]
+    }
+  ],
+  "programs": [
+    {
+      "name": "Sample 2-week starter",
+      "description": "A sample program: three training days a week for two weeks.",
+      "progression_percent": 10,
+      "days": [
+        { "week": 1, "day": 1, "template": "full-body-a", "label": "Full body A", "block": "Start", "rest_day_after": true },
+        { "week": 1, "day": 2, "template": "full-body-b", "label": "Full body B", "block": "Start", "rest_day_after": true },
+        { "week": 1, "day": 3, "template": "conditioning", "label": "Conditioning", "block": "Start", "rest_day_after": true },
+        { "week": 2, "day": 1, "template": "full-body-a", "label": "Full body A", "block": "Build", "rest_day_after": true },
+        { "week": 2, "day": 2, "template": "full-body-b", "label": "Full body B", "block": "Build", "rest_day_after": true },
+        { "week": 2, "day": 3, "template": "conditioning", "label": "Conditioning", "block": "Build" }
+      ]
+    }
+  ]
+}

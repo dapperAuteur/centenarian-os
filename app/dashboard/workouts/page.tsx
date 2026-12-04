@@ -3,7 +3,7 @@
 // app/dashboard/workouts/page.tsx
 // Workout templates + log history — refactored to use extracted form components
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -13,12 +13,17 @@ import {
 } from 'lucide-react';
 import ActivityLinkModal from '@/components/ui/ActivityLinkModal';
 import WorkoutTemplateForm from '@/components/workouts/WorkoutTemplateForm';
+import ExportWorkoutButtons from '@/components/workouts/ExportWorkoutButtons';
 import WorkoutLogForm from '@/components/workouts/WorkoutLogForm';
 import SuggestWorkoutEditModal from '@/components/workouts/SuggestWorkoutEditModal';
 import { useTrackPageView } from '@/lib/hooks/useTrackPageView';
 import WorkoutFeedbackModal from '@/components/workouts/WorkoutFeedbackModal';
 import { offlineFetch } from '@/lib/offline/offline-fetch';
 import { todayLocal } from '@/lib/dates/local';
+import PeriodFilter, { resolvePeriod, type PeriodChoice } from '@/components/workouts/history/PeriodFilter';
+
+/** Workouts read per page on the History tab. */
+const HISTORY_PAGE = 50;
 
 interface Exercise {
   id?: string;
@@ -57,7 +62,17 @@ interface Template {
   use_count: number;
   purpose?: string[];
   visibility?: 'public' | 'private';
+  /** Set when the template belongs to a program: it is listed under the program. */
+  program_id?: string | null;
   workout_template_exercises: Exercise[];
+}
+
+interface ProgramSummary {
+  id: string;
+  name: string;
+  done: number;
+  next_day_id: string | null;
+  days: { id: string; week_number: number; day_number: number; label: string | null; template_name: string | null }[];
 }
 
 interface LogExercise {
@@ -112,7 +127,10 @@ const isInProgress = (log: WorkoutLog) => isSetBySet(log) && !!log.started_at &&
 export default function WorkoutsPage() {
   useTrackPageView('workouts', '/dashboard/workouts');
   const router = useRouter();
-  const [templates, setTemplates] = useState<Template[]>([]);
+  const [allTemplates, setTemplates] = useState<Template[]>([]);
+  // A program's templates are reached through the program.
+  const templates = allTemplates.filter((t) => !t.program_id);
+  const [programs, setPrograms] = useState<ProgramSummary[]>([]);
   const [logs, setLogs] = useState<WorkoutLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<'templates' | 'history'>('templates');
@@ -139,21 +157,76 @@ export default function WorkoutsPage() {
   const [starting, setStarting] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
 
+  // History tab window: all time by default, newest first, a page at a time.
+  const [today] = useState(() => todayLocal());
+  const [historyPeriod, setHistoryPeriod] = useState<PeriodChoice>({ preset: 'all', from: '', to: '' });
+  const historyRange = resolvePeriod(historyPeriod, today);
+  const [hasMoreLogs, setHasMoreLogs] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  const logsUrl = useCallback((offset: number) => {
+    const params = new URLSearchParams({ limit: String(HISTORY_PAGE), offset: String(offset) });
+    if (historyRange.from) params.set('from', historyRange.from);
+    if (historyPeriod.preset !== 'all') params.set('to', historyRange.to);
+    return `/api/workouts/logs?${params.toString()}`;
+  }, [historyRange.from, historyRange.to, historyPeriod.preset]);
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [tmplRes, logsRes] = await Promise.all([
+      const [tmplRes, logsRes, programsRes] = await Promise.all([
         offlineFetch('/api/workouts'),
-        offlineFetch('/api/workouts/logs?limit=20'),
+        offlineFetch(logsUrl(0)),
+        offlineFetch('/api/workouts/programs').catch(() => null),
       ]);
       if (tmplRes.ok) setTemplates(await tmplRes.json());
-      if (logsRes.ok) setLogs(await logsRes.json());
+      if (programsRes?.ok) setPrograms((await programsRes.json()).programs ?? []);
+      if (logsRes.ok) {
+        const page = await logsRes.json();
+        setLogs(page);
+        setHasMoreLogs(Array.isArray(page) && page.length === HISTORY_PAGE);
+      }
     } finally {
       setLoading(false);
     }
+  // The window is applied by reloadLogs; this first load uses the default.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  // A new window reloads the list from its first page.
+  const reloadLogs = useCallback(async () => {
+    if (historyRange.error) return;
+    const res = await offlineFetch(logsUrl(0));
+    if (res.ok) {
+      const page = await res.json();
+      setLogs(page);
+      setHasMoreLogs(Array.isArray(page) && page.length === HISTORY_PAGE);
+    }
+  }, [logsUrl, historyRange.error]);
+  const firstWindow = useRef(true);
+  useEffect(() => {
+    if (firstWindow.current) {
+      firstWindow.current = false;
+      return;
+    }
+    reloadLogs();
+  }, [reloadLogs]);
+
+  const loadMoreLogs = async () => {
+    setLoadingMore(true);
+    try {
+      const res = await offlineFetch(logsUrl(logs.length));
+      if (res.ok) {
+        const page = await res.json();
+        setLogs((prev) => [...prev, ...page]);
+        setHasMoreLogs(Array.isArray(page) && page.length === HISTORY_PAGE);
+      }
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   const handleDelete = async (id: string) => {
     if (!confirm('Delete this workout template?')) return;
@@ -342,6 +415,55 @@ export default function WorkoutsPage() {
             <span className="text-xs font-bold bg-indigo-600 px-2 py-0.5 rounded-full shrink-0">v1.1</span>
           </Link>
 
+          {/* Programs: multi-week schedules of workouts */}
+          <section aria-labelledby="programs-heading" className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <h2 id="programs-heading" className="text-sm font-semibold text-gray-900">Programs</h2>
+              <div className="flex flex-wrap justify-end">
+                <Link
+                  href="/dashboard/workouts/programs/new"
+                  className="min-h-11 inline-flex items-center gap-1.5 px-3 text-sm font-medium text-sky-700 hover:text-sky-800"
+                >
+                  <Plus className="w-4 h-4" aria-hidden="true" /> New program
+                </Link>
+                <Link
+                  href="/dashboard/workouts/import-file"
+                  className="min-h-11 inline-flex items-center gap-1.5 px-3 text-sm font-medium text-sky-700 hover:text-sky-800"
+                >
+                  <Upload className="w-4 h-4" aria-hidden="true" /> Import a program
+                </Link>
+              </div>
+            </div>
+            {programs.length === 0 ? (
+              <p className="text-sm text-gray-600 bg-white border border-dashed border-gray-300 rounded-2xl px-4 py-3">
+                No programs yet. A program schedules workouts by week and day and shows what comes next. Build one from your
+                templates with New program, or import one from a program file.
+              </p>
+            ) : (
+              programs.map((p) => {
+                const next = p.days.find((d) => d.id === p.next_day_id);
+                return (
+                  <Link
+                    key={p.id}
+                    href={`/dashboard/workouts/programs/${p.id}`}
+                    className="block bg-white border border-gray-200 rounded-2xl p-4 hover:border-gray-300 transition"
+                  >
+                    <p className="text-sm font-semibold text-gray-900">{p.name}</p>
+                    <p className="text-xs text-gray-600 mt-0.5">
+                      {p.done} of {p.days.length} days done
+                      {next ? ` · Up next: week ${next.week_number}, day ${next.day_number}${next.label || next.template_name ? `, ${next.label || next.template_name}` : ''}` : ' · Finished'}
+                    </p>
+                    <div className="mt-2 h-1.5 rounded-full bg-gray-200 overflow-hidden" aria-hidden="true">
+                      <div className="h-full bg-sky-600" style={{ width: `${p.days.length ? (p.done / p.days.length) * 100 : 0}%` }} />
+                    </div>
+                  </Link>
+                );
+              })
+            )}
+          </section>
+
+          <h2 className="text-sm font-semibold text-gray-900 pt-2">Templates</h2>
+
           {templates.length === 0 && (
             <div className="text-center py-12">
               <Dumbbell className="w-10 h-10 text-gray-300 mx-auto mb-3" />
@@ -502,6 +624,7 @@ export default function WorkoutsPage() {
                         <Trash2 className="w-3 h-3" /> Delete
                       </button>
                     </div>
+                    <ExportWorkoutButtons templateId={t.id} what={t.name} className="mt-3" />
                   </div>
                 )}
               </div>
@@ -513,10 +636,15 @@ export default function WorkoutsPage() {
       {/* History tab */}
       {tab === 'history' && (
         <div className="space-y-3">
+          <div className="sm:max-w-sm">
+            <PeriodFilter value={historyPeriod} onChange={setHistoryPeriod} today={today} error={historyRange.error} />
+          </div>
           {logs.length === 0 && (
             <div className="text-center py-12">
-              <Clock className="w-10 h-10 text-gray-300 mx-auto mb-3" />
-              <p className="text-sm text-gray-500">No workouts logged yet.</p>
+              <Clock className="w-10 h-10 text-gray-300 mx-auto mb-3" aria-hidden="true" />
+              <p className="text-sm text-gray-600">
+                {historyPeriod.preset === 'all' ? 'No workouts logged yet.' : 'No workouts in this period. Choose a longer one.'}
+              </p>
             </div>
           )}
           {logs.map((log) => (
@@ -592,6 +720,16 @@ export default function WorkoutsPage() {
               )}
             </div>
           ))}
+          {hasMoreLogs && (
+            <button
+              type="button"
+              onClick={loadMoreLogs}
+              disabled={loadingMore}
+              className="w-full min-h-11 rounded-xl border border-gray-300 bg-white text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-60"
+            >
+              {loadingMore ? 'Loading...' : 'Show more workouts'}
+            </button>
+          )}
         </div>
       )}
 

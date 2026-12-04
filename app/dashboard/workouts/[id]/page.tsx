@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { Fragment, useEffect, useState, useCallback } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import {
   ArrowLeft, Calendar, Clock, Dumbbell, Copy, Trash2, Loader2, Pencil, Play, ListChecks,
@@ -13,6 +13,7 @@ import LifeCategoryTagger from '@/components/ui/LifeCategoryTagger';
 import WorkoutLogForm from '@/components/workouts/WorkoutLogForm';
 import MuscleDiagram from '@/components/ui/MuscleDiagram';
 import { formatSet } from '@/lib/workouts/format';
+import { amrapScore, amrapScoreText, blockSummary, cleanBlocks, exerciseLabels, orderForSave } from '@/lib/workouts/blocks';
 import type { WeightUnit } from '@/lib/workouts/prescription';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -57,7 +58,7 @@ function setLines(ex: AnyExercise): { unit: string; warmup: string[]; working: s
   const weighted = sets.find((s) => s.weight != null && Number(s.weight) > 0);
   const unit: WeightUnit = weighted?.weight_unit === 'kg' ? 'kg' : 'lb';
   const line = (kind: LoggedSetRow['kind']) =>
-    sets.filter((s) => s.kind === kind && (s.reps != null || s.duration_sec != null)).map((s) => formatSet(s, unit));
+    sets.filter((s) => s.kind === kind && (s.reps != null || s.duration_sec != null)).map((s) => formatSet(s, unit, { bodyweight: !!ex.is_bodyweight }));
   const warmup = line('warmup');
   const working = line('working');
   return warmup.length > 0 || working.length > 0 ? { unit: weighted ? ` (${unit})` : '', warmup, working } : null;
@@ -167,6 +168,15 @@ export default function WorkoutDetailPage() {
 
   const hasSets = workout.workout_log_exercises.some((ex: AnyExercise) => (ex.workout_log_sets ?? []).length > 0);
   const inProgress = hasSets && !!workout.started_at && !workout.finished_at;
+
+  // Blocks (migration 238): a block's exercises together, labeled A1, A2, B1.
+  const blocks = cleanBlocks((workout as { blocks?: unknown }).blocks);
+  const shownExercises: AnyExercise[] = orderForSave(workout.workout_log_exercises as AnyExercise[], blocks);
+  const labels = blocks.length > 0 ? exerciseLabels(shownExercises, blocks) : [];
+  const blockFirstRow = new Map<string, string>();
+  for (const ex of shownExercises) {
+    if (ex.block_key && blocks.some((b) => b.key === ex.block_key) && !blockFirstRow.has(ex.block_key)) blockFirstRow.set(ex.block_key, ex.id);
+  }
 
   // Build superset group color map
   const supersetGroups = new Map<number, number>();
@@ -290,18 +300,35 @@ export default function WorkoutDetailPage() {
             <h2 className="text-sm font-semibold text-gray-900">Exercises</h2>
           </div>
           <div className="divide-y divide-gray-50">
-            {workout.workout_log_exercises.map((ex: AnyExercise) => {
-              const supersetColor = ex.is_superset && ex.superset_group != null
-                ? SUPERSET_COLORS[supersetGroups.get(ex.superset_group)! % SUPERSET_COLORS.length]
-                : '';
+            {shownExercises.map((ex: AnyExercise, rowIndex: number) => {
+              const block = ex.block_key ? blocks.find((b) => b.key === ex.block_key) : undefined;
+              const supersetColor = block
+                ? 'border-fuchsia-300'
+                : ex.is_superset && ex.superset_group != null
+                  ? SUPERSET_COLORS[supersetGroups.get(ex.superset_group)! % SUPERSET_COLORS.length]
+                  : '';
+              const blockMembers = block ? shownExercises.filter((m) => m.block_key === block.key) : [];
+              const score = block?.kind === 'amrap'
+                ? amrapScore(blockMembers.map((m) => (m.workout_log_sets ?? []) as { kind?: string; set_number: number; reps: number | null }[]))
+                : null;
               // Logged set by set: the sets are listed, so the one-line total is left out.
               const lines = setLines(ex);
 
               return (
-                <div key={ex.id} className={`px-6 py-4 ${supersetColor ? `border-l-4 ${supersetColor}` : ''}`}>
+                <Fragment key={ex.id}>
+                {block && blockFirstRow.get(block.key) === ex.id && (
+                  <div className="px-6 pt-4 pb-2 bg-fuchsia-50/60 border-l-4 border-fuchsia-300">
+                    <p className="text-xs font-semibold text-fuchsia-800">Block {(labels[rowIndex] ?? '').replace(/\d+$/, '')}</p>
+                    <p className="text-sm font-semibold text-gray-900">{block.label ?? blockSummary(block).split(' · ')[0]}</p>
+                    <p className="text-xs text-gray-700">{blockSummary(block)}</p>
+                    {score && <p className="text-sm text-gray-900 mt-0.5">Score: {amrapScoreText(score)}</p>}
+                  </div>
+                )}
+                <div className={`px-6 py-4 ${supersetColor ? `border-l-4 ${supersetColor}` : ''}`}>
                   <div className="flex items-center justify-between">
                     <div>
                       <p className="text-sm font-medium text-gray-900">
+                        {labels[rowIndex] && <span className="mr-2 text-xs font-bold text-fuchsia-700">{labels[rowIndex]}</span>}
                         {ex.exercise_id ? (
                           <Link href={`/dashboard/exercises/${ex.exercise_id}`} className="hover:text-fuchsia-600 transition">
                             {ex.name}
@@ -386,6 +413,7 @@ export default function WorkoutDetailPage() {
                     )
                   )}
                 </div>
+                </Fragment>
               );
             })}
           </div>

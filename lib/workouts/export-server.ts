@@ -1,0 +1,95 @@
+// lib/workouts/export-server.ts
+// Export a workout template or a whole program as an import file (plan 75).
+// GET /api/workouts/export calls this; the page saves it as .json, or as a
+// spreadsheet (.csv) through lib/workouts/sheet-import.ts.
+
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { isUuid } from '@/lib/auth/ownership';
+import { IMPORT_FORMAT } from './import-format';
+import { fileSlug, templateToImport, uniqueNames } from './export-format';
+import type { Outcome } from './session-server';
+
+type Row = Record<string, unknown>;
+
+const fail = <T>(status: 400 | 404 | 500, error: string): Outcome<T> => ({ ok: false, status, error });
+
+export interface ExportedFile {
+  file: Row;
+  /** Without an extension: "12-week-strength". */
+  filename: string;
+}
+
+export async function exportWorkouts(
+  db: SupabaseClient,
+  userId: string,
+  target: { template?: string | null; program?: string | null },
+): Promise<Outcome<ExportedFile>> {
+  if (target.template) {
+    if (!isUuid(target.template)) return fail(404, 'That workout was not found.');
+    const { data, error } = await db
+      .from('workout_templates')
+      .select('*, workout_template_exercises(*)')
+      .eq('id', target.template)
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (error) return fail(500, 'Could not export the workout');
+    if (!data) return fail(404, 'That workout was not found.');
+    const t = data as Row;
+    return {
+      ok: true,
+      value: { file: { format: IMPORT_FORMAT, templates: [templateToImport(t, String(t.name))] }, filename: fileSlug(String(t.name)) },
+    };
+  }
+
+  if (target.program) {
+    if (!isUuid(target.program)) return fail(404, 'That program was not found.');
+    const { data: program, error } = await db
+      .from('workout_programs')
+      .select('id, name, description, source_note, progression_percent')
+      .eq('id', target.program)
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (error) return fail(500, 'Could not export the program');
+    if (!program) return fail(404, 'That program was not found.');
+    const p = program as Row;
+    const { data: dayRows, error: daysError } = await db
+      .from('workout_program_days')
+      .select('week_number, day_number, label, block_label, rest_day_after, template_id')
+      .eq('program_id', p.id as string)
+      .order('week_number', { ascending: true })
+      .order('day_number', { ascending: true });
+    if (daysError) return fail(500, 'Could not export the program');
+    const days = ((dayRows ?? []) as Row[]).filter((d) => isUuid(d.template_id));
+    const ids = [...new Set(days.map((d) => d.template_id as string))];
+    const { data: templateRows, error: tError } = ids.length
+      ? await db.from('workout_templates').select('*, workout_template_exercises(*)').in('id', ids).eq('user_id', userId)
+      : { data: [], error: null };
+    if (tError) return fail(500, 'Could not export the program');
+    const templates = ((templateRows ?? []) as Row[]).sort((a, b) => ids.indexOf(a.id as string) - ids.indexOf(b.id as string));
+    const names = uniqueNames(templates.map((t) => String(t.name ?? 'Workout')));
+    const keyOf = new Map(templates.map((t, i) => [t.id as string, names[i]]));
+    const file: Row = {
+      format: IMPORT_FORMAT,
+      templates: templates.map((t, i) => templateToImport({ ...t, name: names[i] }, names[i])),
+      programs: [{
+        name: p.name,
+        ...(p.description ? { description: p.description } : {}),
+        ...(p.source_note ? { source_note: p.source_note } : {}),
+        progression_percent: Number(p.progression_percent ?? 10),
+        days: days
+          .filter((d) => keyOf.has(d.template_id as string))
+          .map((d) => ({
+            week: d.week_number,
+            day: d.day_number,
+            template: keyOf.get(d.template_id as string),
+            ...(d.label ? { label: d.label } : {}),
+            ...(d.block_label ? { block: d.block_label } : {}),
+            ...(d.rest_day_after ? { rest_day_after: true } : {}),
+          })),
+      }],
+    };
+    return { ok: true, value: { file, filename: fileSlug(String(p.name)) } };
+  }
+
+  return fail(400, 'Say what to export: ?template=<id> or ?program=<id>.');
+}

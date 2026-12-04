@@ -44,6 +44,10 @@ test('a set reads as weight by reps, in the unit shown', () => {
   assert.equal(formatSet({ weight: 100, weight_unit: 'kg', reps: 5 }, 'lb'), '220.5 × 5');
   assert.equal(formatSet({ weight: null, reps: null, duration_sec: 45 }, 'lb'), '45 sec');
   assert.equal(formatSet({ weight: 25, reps: null, duration_sec: 30 }, 'lb'), '25 × 30 sec');
+  // A bodyweight exercise reads a weight as load added to the body.
+  assert.equal(formatSet({ weight: 20, reps: 10 }, 'lb', { bodyweight: true }), 'BW+20 × 10');
+  assert.equal(formatSet({ weight: null, reps: 10 }, 'lb', { bodyweight: true }), 'BW × 10');
+  assert.equal(formatSet({ weight: 10, reps: null, duration_sec: 60 }, 'kg', { bodyweight: true }), 'BW+4.5 × 60 sec');
 });
 
 test('a converted weight shows to the nearest half; an unconverted one is untouched', () => {

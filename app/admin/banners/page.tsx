@@ -146,7 +146,7 @@ export default function AdminBannersPage() {
       )}
 
       <Modal isOpen={showCreate} onClose={() => setShowCreate(false)} title="New Marketing Banner">
-        <div className="dark-input space-y-4">
+        <div className="dark-input space-y-4 p-4 sm:p-6">
           <div>
             <label htmlFor="b-title" className="block text-sm font-medium text-gray-300 mb-1">Title</label>
             <input id="b-title" type="text" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Lifetime is back!" className="w-full bg-gray-800 border border-gray-700 rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:border-fuchsia-500" />

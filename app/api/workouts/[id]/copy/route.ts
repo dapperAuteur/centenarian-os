@@ -54,6 +54,8 @@ export async function POST(
       purpose: original.purpose,
       use_count: 0,
       visibility: 'private',
+      // Blocks (migration 238) come with the copy, when the template has them.
+      ...(Array.isArray(original.blocks) ? { blocks: original.blocks } : {}),
     })
     .select()
     .single();
@@ -95,6 +97,7 @@ export async function POST(
       is_bodyweight: ex.is_bodyweight ?? false,
       is_timed: ex.is_timed ?? false,
       per_side: ex.per_side ?? false,
+      ...(ex.block_key !== undefined ? { block_key: ex.block_key ?? null } : {}),
     }));
     await db.from('workout_template_exercises').insert(rows);
   }

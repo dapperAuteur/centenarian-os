@@ -234,30 +234,34 @@ export default function EquipmentManagePage() {
 
       {/* Add Modal */}
       <Modal isOpen={showAddModal} onClose={() => setShowAddModal(false)} title="Add Equipment" size="lg">
-        <EquipmentForm
-          categories={categories}
-          onSubmit={handleAdd}
-          onCancel={() => setShowAddModal(false)}
-          submitLabel="Add Item"
-        />
+        <div className="p-4 sm:p-6">
+          <EquipmentForm
+            categories={categories}
+            onSubmit={handleAdd}
+            onCancel={() => setShowAddModal(false)}
+            submitLabel="Add Item"
+          />
+        </div>
       </Modal>
 
       {/* Edit Modal */}
       <Modal isOpen={!!editItem} onClose={() => setEditItem(null)} title="Edit Equipment" size="lg">
         {editItem && (
-          <EquipmentForm
-            categories={categories}
-            initial={itemToFormData(editItem)}
-            onSubmit={handleEdit}
-            onCancel={() => setEditItem(null)}
-            submitLabel="Save Changes"
-          />
+          <div className="p-4 sm:p-6">
+            <EquipmentForm
+              categories={categories}
+              initial={itemToFormData(editItem)}
+              onSubmit={handleEdit}
+              onCancel={() => setEditItem(null)}
+              submitLabel="Save Changes"
+            />
+          </div>
         )}
       </Modal>
 
       {/* Categories Modal */}
       <Modal isOpen={showCatModal} onClose={() => setShowCatModal(false)} title="Manage Categories">
-        <div className="space-y-3">
+        <div className="space-y-3 p-4 sm:p-6">
           <div className="flex gap-2">
             <input
               type="text"

@@ -186,7 +186,21 @@ Click any log card on the History tab to see the full detail page. This shows al
 
 ### Seeing Your Progress
 
-Click **Progress** on the Workouts hub. Choose a period and an exercise. The page shows your working sets and volume (weight × reps) for each week, then the chosen exercise over time: the weight of its top set, the reps on that set, and its volume. Each graph has a table of the same numbers. Workouts logged with one line per exercise are included, read as equal sets.",markdown
+Click **Progress** on the Workouts hub. Choose a period: the last few weeks, **All time**, or **Choose dates** for your own start and end. The page shows your working sets and volume (weight × reps) for each week, or each month for long periods. Then pick **By exercise** to follow one exercise over time (the weight of its top set, the reps on that set, and its volume), or **By workout** to compare every session of one workout: volume, sets and minutes per session. Each graph has a table of the same numbers. Workouts logged with one line per exercise are included, read as equal sets. The History tab has the same period choice.
+
+---
+
+### Programs
+
+A program schedules workouts by week and day. Press **New program** in the Programs section to build one from your templates: set the weeks and training days, choose a workout for each day, and use **Copy week 1 to every week** to fill the rest. Each template you pick is copied into the program, so later edits to the original leave it alone. Or press **Import a program** and choose an import file (.json) or a spreadsheet (.csv or .xlsx, one row per exercise; the page has a sample of each), check what it will create, and press **Import**. **Export** on a template or a program saves it as a file someone else can import. **Edit program** on a program's page opens the builder again. Open the program to see **Up next** and each week's days, and press **Start** on a day to log it set by set. Finished days are ticked, so the program always knows what comes next.
+
+---
+
+### Blocks: Supersets, Circuits, Intervals, EMOM and AMRAP
+
+In a template, press **Add block** to group exercises that are done together. Choose the kind: **Superset** (back to back, then rest), **Circuit** (in order with short rests, then a longer rest), **Intervals** (work and rest times), **EMOM** (a new exercise every minute, alternating) or **AMRAP** (as many rounds as you can in the time). A template can hold several blocks, such as an upper-body circuit and then a lower-body circuit. Exercises are labeled A1, A2, B1 like a printed sheet.
+
+On the workout screen a block is one card that shows one round at a time and marks the exercise up now. Intervals, EMOM and AMRAP have a block timer that beeps at 3, 2, 1 and at each switch; an AMRAP saves a whole round with **Save round** and shows your score. Tick or untick **After Done, go to the next exercise on its own** to choose whether the screen scrolls for you.",markdown
 Advanced Training,2,1,Enhanced Fields,text,360,true,,"The basic sets/reps/weight fields cover most sessions. But if you want to track your training with the precision of a coach, the Enhanced Fields give you over a dozen additional data points per exercise. Every exercise row in both templates and logs has a collapsible **Advanced** section — click to expand it.
 
 ---

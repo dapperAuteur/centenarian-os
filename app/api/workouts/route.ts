@@ -7,6 +7,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createClient as createServiceClient } from '@supabase/supabase-js';
 import { checkReferences, invalidReferenceMessage, ownedIds } from '@/lib/auth/ownership';
 import { insertChildRows, referencedExerciseIds, templateExerciseColumns } from '@/lib/workouts/exercise-rows';
+import { prepareTemplateBlocks } from '@/lib/workouts/blocks-server';
 
 function getDb() {
   return createServiceClient(
@@ -46,7 +47,7 @@ export async function POST(request: NextRequest) {
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const body = await request.json();
-  const { name, description, category, category_id, estimated_duration_min, purpose, exercises = [] } = body;
+  const { name, description, category, category_id, estimated_duration_min, purpose, visibility, exercises = [] } = body;
 
   if (!name?.trim()) {
     return NextResponse.json({ error: 'name is required' }, { status: 400 });
@@ -56,7 +57,11 @@ export async function POST(request: NextRequest) {
   // The category must be the caller's own or a global one; each exercise and
   // piece of equipment is kept only when the caller may reference it (their
   // own, or public), as in POST /api/workouts/logs.
-  const exerciseList: unknown[] = Array.isArray(exercises) ? exercises : [];
+  // Blocks (migration 238): each row's block_key names a real block, a block
+  // sets its exercises' planned sets, and its rows sit together.
+  const prepared = await prepareTemplateBlocks(db, body.blocks, Array.isArray(exercises) ? exercises : []);
+  if (!prepared.ok) return NextResponse.json({ error: prepared.error, code: prepared.code }, { status: prepared.status });
+  const exerciseList: unknown[] = prepared.exercises;
   const idsOf = (key: 'exercise_id' | 'equipment_id') =>
     exerciseList.map((ex) => (ex && typeof ex === 'object' ? (ex as Record<string, unknown>)[key] : null));
   const [categoryRefs, exerciseRefs, equipmentRefs] = await Promise.all([
@@ -79,6 +84,8 @@ export async function POST(request: NextRequest) {
       category_id: category_id || null,
       estimated_duration_min: estimated_duration_min ? Number(estimated_duration_min) : null,
       purpose: Array.isArray(purpose) ? purpose : [],
+      visibility: visibility === 'public' ? 'public' : 'private',
+      ...(prepared.blocks !== undefined ? { blocks: prepared.blocks } : {}),
     })
     .select()
     .single();
