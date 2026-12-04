@@ -9,7 +9,7 @@ import Link from 'next/link';
 import {
   Plus, Play, Trash2, Edit3, Clock, Dumbbell, Copy,
   ChevronDown, ChevronUp, Upload, Download, Link2, Activity, MessageSquarePlus, Pencil,
-  ListChecks, LineChart, BookOpen,
+  ListChecks, LineChart, BookOpen, Star,
 } from 'lucide-react';
 import ActivityLinkModal from '@/components/ui/ActivityLinkModal';
 import WorkoutTemplateForm from '@/components/workouts/WorkoutTemplateForm';
@@ -23,6 +23,12 @@ import WorkoutFeedbackModal from '@/components/workouts/WorkoutFeedbackModal';
 import { offlineFetch } from '@/lib/offline/offline-fetch';
 import { todayLocal } from '@/lib/dates/local';
 import PeriodFilter, { resolvePeriod, type PeriodChoice } from '@/components/workouts/history/PeriodFilter';
+import LibraryToolbar from '@/components/workouts/LibraryToolbar';
+import {
+  GROUP_BY, NOT_GROUPED, SORTS, filterChips, filterLibrary, groupLibrary, sortLibrary,
+  type GroupBy, type LibraryItem, type LibrarySort,
+} from '@/lib/workouts/library-view';
+import type { LibraryInfo } from '@/lib/workouts/library-server';
 
 /** Workouts read per page on the History tab. */
 const HISTORY_PAGE = 50;
@@ -66,8 +72,19 @@ interface Template {
   visibility?: 'public' | 'private';
   /** Set when the template belongs to a program: it is listed under the program. */
   program_id?: string | null;
+  /** Migration 241: the user's tags, favorite mark and collection. */
+  tags?: string[];
+  is_favorite?: boolean;
+  collection?: string | null;
+  created_at?: string;
   workout_template_exercises: Exercise[];
 }
+
+/** A template with the groups the app works out for it (plan 76). */
+type LibraryTemplate = Template & LibraryItem;
+
+const GROUP_BY_KEY = 'workouts.library.groupBy';
+const SORT_KEY = 'workouts.library.sort';
 
 interface ProgramSummary {
   id: string;
@@ -133,6 +150,14 @@ export default function WorkoutsPage() {
   // A program's templates are reached through the program.
   const templates = allTemplates.filter((t) => !t.program_id);
   const [programs, setPrograms] = useState<ProgramSummary[]>([]);
+  // Search, filters, Group by and Sort for the templates (plan 76).
+  const [library, setLibrary] = useState<LibraryInfo | null>(null);
+  const [query, setQuery] = useState('');
+  const [filters, setFilters] = useState<string[]>([]);
+  const [groupBy, setGroupByState] = useState<GroupBy>('none');
+  const [sort, setSortState] = useState<LibrarySort>('most_used');
+  const [openSections, setOpenSections] = useState<Set<string>>(() => new Set());
+  const [favoriteError, setFavoriteError] = useState<string | null>(null);
   const [logs, setLogs] = useState<WorkoutLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<'templates' | 'history'>('templates');
@@ -182,6 +207,10 @@ export default function WorkoutsPage() {
         offlineFetch('/api/workouts/programs').catch(() => null),
       ]);
       if (tmplRes.ok) setTemplates(await tmplRes.json());
+      // The groups load after the list, so a slow one never holds the page up.
+      offlineFetch('/api/workouts/library')
+        .then(async (r) => { if (r.ok) setLibrary(await r.json()); })
+        .catch(() => {});
       if (programsRes?.ok) setPrograms((await programsRes.json()).programs ?? []);
       if (logsRes.ok) {
         const page = await logsRes.json();
@@ -196,6 +225,24 @@ export default function WorkoutsPage() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  // Group by and Sort are remembered on this device.
+  useEffect(() => {
+    try {
+      const g = window.localStorage.getItem(GROUP_BY_KEY);
+      const o = window.localStorage.getItem(SORT_KEY);
+      if (g && (GROUP_BY as readonly string[]).includes(g)) setGroupByState(g as GroupBy);
+      if (o && (SORTS as readonly string[]).includes(o)) setSortState(o as LibrarySort);
+    } catch { /* storage blocked: use the defaults */ }
+  }, []);
+  const setGroupBy = (g: GroupBy) => {
+    setGroupByState(g);
+    try { window.localStorage.setItem(GROUP_BY_KEY, g); } catch { /* ignore */ }
+  };
+  const setSort = (o: LibrarySort) => {
+    setSortState(o);
+    try { window.localStorage.setItem(SORT_KEY, o); } catch { /* ignore */ }
+  };
 
   // A new window reloads the list from its first page.
   const reloadLogs = useCallback(async () => {
@@ -254,6 +301,24 @@ export default function WorkoutsPage() {
     }
   };
 
+  // Plain fetch: a favorite mark queued offline would flip back on the next load.
+  const handleToggleFavorite = async (t: Template) => {
+    const next = !t.is_favorite;
+    setFavoriteError(null);
+    setTemplates((list) => list.map((x) => (x.id === t.id ? { ...x, is_favorite: next } : x)));
+    try {
+      const res = await fetch(`/api/workouts/${t.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_favorite: next }),
+      });
+      if (!res.ok) throw new Error();
+    } catch {
+      setTemplates((list) => list.map((x) => (x.id === t.id ? { ...x, is_favorite: !next } : x)));
+      setFavoriteError(`${t.name} was not ${next ? 'added to' : 'taken off'} your favorites. Check your connection and try again.`);
+    }
+  };
+
   const handleToggleVisibility = async (t: Template, next: 'public' | 'private') => {
     await offlineFetch(`/api/workouts/${t.id}`, {
       method: 'PATCH',
@@ -309,6 +374,143 @@ export default function WorkoutsPage() {
       </div>
     );
   }
+
+
+  // The template list: groups from /api/workouts/library, then search, filters, sort and Group by.
+  const infoById = new Map((library?.templates ?? []).map((info) => [info.id, info]));
+  const items: LibraryTemplate[] = templates.map((t) => {
+    const info = infoById.get(t.id);
+    return { ...t, groups: info?.groups ?? [], last_used: info?.last_used ?? null, exercise_names: info?.exercise_names ?? t.workout_template_exercises.map((e) => e.name) };
+  });
+  const filtering = query.trim() !== '' || filters.length > 0;
+  const chips = filterChips(items);
+  const visible = sortLibrary(filterLibrary(items, query, filters), sort);
+  const sections = groupLibrary(visible, groupBy);
+
+  /** One template's card. A template listed in two groups gets its own expand key in each. */
+  const renderTemplate = (t: LibraryTemplate, expandKey: string) => {
+    const isExpanded = expandedId === expandKey;
+    return (
+              <div key={t.id} className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
+                <div
+                  className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 p-4 cursor-pointer hover:bg-gray-50 transition"
+                  onClick={() => setExpandedId(isExpanded ? null : expandKey)}
+                >
+                  <div className="flex items-center gap-3 min-w-0 flex-1 basis-48">
+                    <div className="w-10 h-10 bg-lime-50 rounded-xl flex items-center justify-center shrink-0">
+                      <Dumbbell className="w-5 h-5 text-lime-600" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-gray-900 truncate">{t.name}</p>
+                      <p className="text-xs text-gray-500">
+                        {t.workout_template_exercises.length} exercises
+                        {t.estimated_duration_min ? ` · ~${t.estimated_duration_min} min` : ''}
+                        {t.category ? ` · ${t.category}` : ''}
+                        {t.use_count > 0 ? ` · Used ${t.use_count}x` : ''}
+                        {t.collection ? ` · ${t.collection}` : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 max-w-full">
+                    {library?.ready && (
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); handleToggleFavorite(t); }}
+                        aria-pressed={!!t.is_favorite}
+                        aria-label={t.is_favorite ? `Take ${t.name} off your favorites` : `Add ${t.name} to your favorites, listed first`}
+                        className="min-h-11 min-w-11 flex items-center justify-center rounded-lg hover:bg-gray-100 transition"
+                      >
+                        <Star className={`w-5 h-5 ${t.is_favorite ? 'fill-amber-400 text-amber-500' : 'text-gray-400'}`} aria-hidden="true" />
+                      </button>
+                    )}
+                    {t.visibility === 'public' ? (
+                      <button
+                        onClick={(e) => { e.stopPropagation(); handleToggleVisibility(t, 'private'); }}
+                        className="min-h-11 inline-flex items-center text-xs font-medium text-green-700 bg-green-50 border border-green-200 px-3 rounded-full hover:bg-green-100 transition"
+                        aria-label={`${t.name} is public. Click to make private.`}
+                      >
+                        Public
+                      </button>
+                    ) : (
+                      <button
+                        onClick={(e) => { e.stopPropagation(); handleToggleVisibility(t, 'public'); }}
+                        className="min-h-11 inline-flex items-center text-xs font-medium text-gray-700 bg-gray-100 border border-gray-200 px-3 rounded-full hover:bg-gray-200 transition"
+                        aria-label={`${t.name} is private. Click to make public.`}
+                      >
+                        Private
+                      </button>
+                    )}
+                    <button
+                      onClick={(e) => { e.stopPropagation(); handleStart(t); }}
+                      disabled={starting !== null}
+                      aria-label={`Start ${t.name} and log it set by set`}
+                      className="min-h-11 flex items-center gap-1 px-3 bg-sky-600 text-white rounded-lg text-xs font-medium hover:bg-sky-700 disabled:opacity-60 transition"
+                    >
+                      <ListChecks className="w-3.5 h-3.5" aria-hidden="true" /> {starting === t.id ? 'Starting...' : 'Start'}
+                    </button>
+                    <button
+                      onClick={(e) => { e.stopPropagation(); setLogTemplate(t); }}
+                      aria-label={`Log ${t.name} after the fact, one line per exercise`}
+                      className="min-h-11 flex items-center gap-1 px-3 bg-lime-600 text-white rounded-lg text-xs font-medium hover:bg-lime-700 transition"
+                    >
+                      <Play className="w-3 h-3" aria-hidden="true" /> Log
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); setExpandedId(isExpanded ? null : expandKey); }}
+                      aria-expanded={isExpanded}
+                      aria-label={`${isExpanded ? 'Hide' : 'See'} the exercises in ${t.name}`}
+                      className="min-h-11 flex items-center gap-1 px-2 rounded-lg text-xs font-medium text-gray-700 hover:bg-gray-100 transition"
+                    >
+                      {isExpanded ? 'Hide' : 'Exercises'}
+                      {isExpanded ? <ChevronUp className="w-4 h-4" aria-hidden="true" /> : <ChevronDown className="w-4 h-4" aria-hidden="true" />}
+                    </button>
+                  </div>
+                </div>
+
+                {isExpanded && (
+                  <div className="border-t border-gray-100 p-4 bg-gray-50">
+                    {t.description && <p className="text-sm text-gray-600 mb-3">{t.description}</p>}
+                    {t.purpose && t.purpose.length > 0 && (
+                      <div className="flex flex-wrap gap-1 mb-3">
+                        {t.purpose.map((p) => (
+                          <span key={p} className="text-xs px-2 py-0.5 bg-fuchsia-50 text-fuchsia-700 rounded-full">{p}</span>
+                        ))}
+                      </div>
+                    )}
+                    {t.groups.length > 0 && (
+                      <p className="text-xs text-gray-600 mb-3">
+                        {t.groups.filter((g) => g.kind !== 'collection').map((g) => (g.kind === 'tag' ? `#${g.name}` : g.name)).join(' · ')}
+                      </p>
+                    )}
+                    <WorkoutPreview templateId={t.id} />
+                    <div className="flex flex-wrap gap-2 mt-3">
+                      {t.visibility === 'public' ? (
+                        <button onClick={() => setSuggestTemplate(t)}
+                          className="text-xs text-fuchsia-600 hover:text-fuchsia-700 flex items-center gap-1" aria-label={`Suggest edit for ${t.name}`}>
+                          <MessageSquarePlus className="w-3 h-3" /> Suggest Edit
+                        </button>
+                      ) : (
+                        <button onClick={() => { setEditingTemplate(t); setShowTemplateForm(true); }}
+                          className="text-xs text-sky-600 hover:text-sky-700 flex items-center gap-1" aria-label={`Edit ${t.name}`}>
+                          <Edit3 className="w-3 h-3" /> Edit
+                        </button>
+                      )}
+                      <button onClick={() => handleDuplicateTemplate(t)}
+                        className="text-xs text-indigo-600 hover:text-indigo-700 flex items-center gap-1" aria-label={`Duplicate ${t.name} as private copy`}>
+                        <Copy className="w-3 h-3" /> Duplicate
+                      </button>
+                      <button onClick={() => handleDelete(t.id)}
+                        className="text-xs text-red-500 hover:text-red-600 flex items-center gap-1" aria-label={`Delete ${t.name}`}>
+                        <Trash2 className="w-3 h-3" /> Delete
+                      </button>
+                    </div>
+                    <ExportWorkoutButtons templateId={t.id} what={t.name} className="mt-3" />
+                  </div>
+                )}
+              </div>
+    );
+  };
 
   return (
     <div className="max-w-4xl mx-auto px-4 py-8 space-y-6">
@@ -394,7 +596,7 @@ export default function WorkoutsPage() {
           role="tab"
           aria-selected={tab === 'templates'}
           onClick={() => setTab('templates')}
-          className={`px-4 py-2.5 text-sm font-medium border-b-2 transition ${tab === 'templates' ? 'border-lime-600 text-lime-700' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
+          className={`min-h-11 px-4 py-2.5 text-sm font-medium border-b-2 transition ${tab === 'templates' ? 'border-lime-600 text-lime-700' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
         >
           Templates ({templates.length})
         </button>
@@ -402,7 +604,7 @@ export default function WorkoutsPage() {
           role="tab"
           aria-selected={tab === 'history'}
           onClick={() => setTab('history')}
-          className={`px-4 py-2.5 text-sm font-medium border-b-2 transition ${tab === 'history' ? 'border-lime-600 text-lime-700' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
+          className={`min-h-11 px-4 py-2.5 text-sm font-medium border-b-2 transition ${tab === 'history' ? 'border-lime-600 text-lime-700' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
         >
           History ({logs.length})
         </button>
@@ -486,110 +688,65 @@ export default function WorkoutsPage() {
             </div>
           )}
 
-          {templates.map((t) => {
-            const isExpanded = expandedId === t.id;
-            return (
-              <div key={t.id} className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
-                <div
-                  className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 p-4 cursor-pointer hover:bg-gray-50 transition"
-                  onClick={() => setExpandedId(isExpanded ? null : t.id)}
-                >
-                  <div className="flex items-center gap-3 min-w-0 flex-1 basis-48">
-                    <div className="w-10 h-10 bg-lime-50 rounded-xl flex items-center justify-center shrink-0">
-                      <Dumbbell className="w-5 h-5 text-lime-600" />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-gray-900 truncate">{t.name}</p>
-                      <p className="text-xs text-gray-500">
-                        {t.workout_template_exercises.length} exercises
-                        {t.estimated_duration_min ? ` · ~${t.estimated_duration_min} min` : ''}
-                        {t.category ? ` · ${t.category}` : ''}
-                        {t.use_count > 0 ? ` · Used ${t.use_count}x` : ''}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    {t.visibility === 'public' ? (
-                      <button
-                        onClick={(e) => { e.stopPropagation(); handleToggleVisibility(t, 'private'); }}
-                        className="text-xs font-medium text-green-700 bg-green-50 border border-green-200 px-2 py-0.5 rounded-full hover:bg-green-100 transition"
-                        aria-label={`${t.name} is public. Click to make private.`}
-                      >
-                        Public
-                      </button>
-                    ) : (
-                      <button
-                        onClick={(e) => { e.stopPropagation(); handleToggleVisibility(t, 'public'); }}
-                        className="text-xs font-medium text-gray-500 bg-gray-100 border border-gray-200 px-2 py-0.5 rounded-full hover:bg-gray-200 transition"
-                        aria-label={`${t.name} is private. Click to make public.`}
-                      >
-                        Private
-                      </button>
-                    )}
-                    <button
-                      onClick={(e) => { e.stopPropagation(); handleStart(t); }}
-                      disabled={starting !== null}
-                      aria-label={`Start ${t.name} and log it set by set`}
-                      className="min-h-11 flex items-center gap-1 px-3 bg-sky-600 text-white rounded-lg text-xs font-medium hover:bg-sky-700 disabled:opacity-60 transition"
-                    >
-                      <ListChecks className="w-3.5 h-3.5" aria-hidden="true" /> {starting === t.id ? 'Starting...' : 'Start'}
-                    </button>
-                    <button
-                      onClick={(e) => { e.stopPropagation(); setLogTemplate(t); }}
-                      aria-label={`Log ${t.name} after the fact, one line per exercise`}
-                      className="min-h-11 flex items-center gap-1 px-3 bg-lime-600 text-white rounded-lg text-xs font-medium hover:bg-lime-700 transition"
-                    >
-                      <Play className="w-3 h-3" aria-hidden="true" /> Log
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => { e.stopPropagation(); setExpandedId(isExpanded ? null : t.id); }}
-                      aria-expanded={isExpanded}
-                      aria-label={`${isExpanded ? 'Hide' : 'See'} the exercises in ${t.name}`}
-                      className="min-h-11 flex items-center gap-1 px-2 rounded-lg text-xs font-medium text-gray-700 hover:bg-gray-100 transition"
-                    >
-                      {isExpanded ? 'Hide' : 'Exercises'}
-                      {isExpanded ? <ChevronUp className="w-4 h-4" aria-hidden="true" /> : <ChevronDown className="w-4 h-4" aria-hidden="true" />}
-                    </button>
-                  </div>
-                </div>
+          {templates.length > 0 && (
+            <LibraryToolbar
+              query={query}
+              onQuery={setQuery}
+              chips={chips}
+              filters={filters}
+              onFilters={setFilters}
+              groupBy={groupBy}
+              onGroupBy={setGroupBy}
+              sort={sort}
+              onSort={setSort}
+              shown={visible.length}
+              total={items.length}
+            />
+          )}
+          {favoriteError && <p role="alert" className="text-sm text-red-700">{favoriteError}</p>}
 
-                {isExpanded && (
-                  <div className="border-t border-gray-100 p-4 bg-gray-50">
-                    {t.description && <p className="text-sm text-gray-600 mb-3">{t.description}</p>}
-                    {t.purpose && t.purpose.length > 0 && (
-                      <div className="flex flex-wrap gap-1 mb-3">
-                        {t.purpose.map((p) => (
-                          <span key={p} className="text-xs px-2 py-0.5 bg-fuchsia-50 text-fuchsia-700 rounded-full">{p}</span>
-                        ))}
-                      </div>
+          {templates.length > 0 && visible.length === 0 && (
+            <p className="text-sm text-gray-600 bg-white border border-dashed border-gray-300 rounded-2xl px-4 py-3">
+              No workouts match. Take a filter off, or clear the search.
+            </p>
+          )}
+
+          {sections.map((section) => {
+            if (section.name === null) {
+              return <div key="all" className="space-y-3">{section.items.map((t) => <div key={t.id}>{renderTemplate(t, t.id)}</div>)}</div>;
+            }
+            const sectionKey = `${groupBy}:${section.name}`;
+            const open = filtering || openSections.has(sectionKey);
+            const headingId = `section-${sectionKey.replace(/[^a-z0-9]+/gi, '-')}`;
+            return (
+              <section key={sectionKey} aria-labelledby={headingId} className="space-y-2">
+                <h3 id={headingId}>
+                  <button
+                    type="button"
+                    onClick={() => setOpenSections((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(sectionKey)) next.delete(sectionKey); else next.add(sectionKey);
+                      return next;
+                    })}
+                    aria-expanded={open}
+                    disabled={filtering}
+                    className="w-full min-h-11 flex items-center justify-between gap-2 px-4 bg-white border border-gray-200 rounded-2xl text-left hover:bg-gray-50 disabled:cursor-default transition"
+                  >
+                    <span className="text-sm font-semibold text-gray-900">
+                      {section.name} <span className="font-normal text-gray-600">({section.items.length})</span>
+                    </span>
+                    {open ? <ChevronUp className="w-4 h-4 text-gray-600" aria-hidden="true" /> : <ChevronDown className="w-4 h-4 text-gray-600" aria-hidden="true" />}
+                  </button>
+                </h3>
+                {open && (
+                  <div className="space-y-3 sm:pl-3 sm:border-l-2 sm:border-gray-200">
+                    {groupBy === 'collection' && section.name !== NOT_GROUPED.collection && (
+                      <ExportWorkoutButtons collection={section.name} what={`the ${section.name} collection`} />
                     )}
-                    <WorkoutPreview templateId={t.id} />
-                    <div className="flex flex-wrap gap-2 mt-3">
-                      {t.visibility === 'public' ? (
-                        <button onClick={() => setSuggestTemplate(t)}
-                          className="text-xs text-fuchsia-600 hover:text-fuchsia-700 flex items-center gap-1" aria-label={`Suggest edit for ${t.name}`}>
-                          <MessageSquarePlus className="w-3 h-3" /> Suggest Edit
-                        </button>
-                      ) : (
-                        <button onClick={() => { setEditingTemplate(t); setShowTemplateForm(true); }}
-                          className="text-xs text-sky-600 hover:text-sky-700 flex items-center gap-1" aria-label={`Edit ${t.name}`}>
-                          <Edit3 className="w-3 h-3" /> Edit
-                        </button>
-                      )}
-                      <button onClick={() => handleDuplicateTemplate(t)}
-                        className="text-xs text-indigo-600 hover:text-indigo-700 flex items-center gap-1" aria-label={`Duplicate ${t.name} as private copy`}>
-                        <Copy className="w-3 h-3" /> Duplicate
-                      </button>
-                      <button onClick={() => handleDelete(t.id)}
-                        className="text-xs text-red-500 hover:text-red-600 flex items-center gap-1" aria-label={`Delete ${t.name}`}>
-                        <Trash2 className="w-3 h-3" /> Delete
-                      </button>
-                    </div>
-                    <ExportWorkoutButtons templateId={t.id} what={t.name} className="mt-3" />
+                    {section.items.map((t) => <div key={t.id}>{renderTemplate(t, `${sectionKey}:${t.id}`)}</div>)}
                   </div>
                 )}
-              </div>
+              </section>
             );
           })}
         </div>

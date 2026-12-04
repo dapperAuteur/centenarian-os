@@ -27,6 +27,11 @@
 // A template or program can carry "source": { "label", "url" } (plan 76,
 // migration 239): where it comes from, with an https link to learn more.
 //
+// A template can carry "tags" (a list, or "a, b") and a "collection" name
+// (plan 76, migration 241). A "collection" at the top of the file is the
+// collection of every template that does not name its own, so a file of CES
+// routines arrives already grouped.
+//
 // An entry of a template's "exercises" that has its own "exercises" list is a
 // block (plan 75): kind is straight, superset, circuit, intervals, emom or
 // amrap, with that kind's settings (lib/workouts/blocks.ts). Its exercises are
@@ -38,6 +43,7 @@
 import { isLastSetTechnique } from './prescription.ts';
 import { BLOCK_KINDS, applyBlockSets, cleanBlock, isBlockKind, type WorkoutBlock } from './blocks.ts';
 import { cleanSource, type SourceColumns } from './source-link.ts';
+import { cleanCollection, cleanTags } from './library-groups.ts';
 
 export const IMPORT_FORMAT = 'centenarianos-workouts/1';
 export const IMPORT_LIMITS = { templates: 300, exercisesPerTemplate: 40, programs: 10, daysPerProgram: 400, substitutions: 4 } as const;
@@ -85,6 +91,9 @@ export interface ImportTemplate {
   blocks: WorkoutBlock[];
   /** Where it comes from, with a link (migration 239). Null when the file gives none. */
   source: SourceColumns | null;
+  /** The template's own tags and collection (migration 241). */
+  tags: string[];
+  collection: string | null;
 }
 
 export interface ImportProgramDay {
@@ -237,6 +246,7 @@ export function parseWorkoutImport(input: unknown): ImportParse {
 
   const templates: ImportTemplate[] = [];
   const keys = new Set<string>();
+  const fileCollection = cleanCollection(input.collection);
   rawTemplates.slice(0, IMPORT_LIMITS.templates).forEach((raw, i) => {
     const where = `Template ${i + 1}`;
     if (!isRec(raw)) {
@@ -284,7 +294,9 @@ export function parseWorkoutImport(input: unknown): ImportParse {
       ? raw.purpose.map((p) => text(p, 40)).filter((p): p is string => !!p).slice(0, 10)
       : [];
     const source = parseSource(raw, `${where} (${name})`, errors);
-    templates.push({ key, name, description: text(raw.description, 2000), purpose, exercises, blocks, source });
+    const tags = cleanTags(raw.tags);
+    const collection = raw.collection !== undefined ? cleanCollection(raw.collection) : fileCollection;
+    templates.push({ key, name, description: text(raw.description, 2000), purpose, exercises, blocks, source, tags, collection });
   });
 
   const programs: ImportProgram[] = [];

@@ -8,6 +8,7 @@ import { checkOwned, checkReferences, invalidReferenceMessage, ownedIds } from '
 import { referencedExerciseIds, syncChildRows, templateExerciseColumns } from '@/lib/workouts/exercise-rows';
 import { prepareTemplateBlocks } from '@/lib/workouts/blocks-server';
 import { prepareSource } from '@/lib/workouts/source-server';
+import { prepareLibrary } from '@/lib/workouts/library-server';
 
 function getDb() {
   return createServiceClient(
@@ -44,6 +45,9 @@ export async function PATCH(
   // Where it comes from, with a link (migration 239); left alone when not sent.
   const source = await prepareSource(db, body);
   if (!source.ok) return NextResponse.json({ error: source.error, code: source.code }, { status: source.status });
+  // Tags, favorite and collection (migration 241); left alone when not sent.
+  const library = await prepareLibrary(db, body);
+  if (!library.ok) return NextResponse.json({ error: library.error, code: library.code }, { status: library.status });
   const exerciseList: unknown[] = prepared.exercises;
   const idsOf = (key: 'exercise_id' | 'equipment_id') =>
     exerciseList.map((ex) => (ex && typeof ex === 'object' ? (ex as Record<string, unknown>)[key] : null));
@@ -64,7 +68,7 @@ export async function PATCH(
     if (key in body) updates[key] = body[key];
   }
   if (prepared.blocks !== undefined) updates.blocks = prepared.blocks;
-  Object.assign(updates, source.columns);
+  Object.assign(updates, source.columns, library.columns);
 
   if (Object.keys(updates).length > 0) {
     const { error } = await db
