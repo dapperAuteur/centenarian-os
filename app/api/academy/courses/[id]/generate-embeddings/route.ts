@@ -1,10 +1,25 @@
 // app/api/academy/courses/[id]/generate-embeddings/route.ts
-// POST: generate Gemini embeddings for all lessons in a CYOA course.
+// POST: generate Gemini embeddings for the lessons of one CYOA course.
 // Only the course's teacher or admin can trigger this.
+//
+// Runs the same code as the knowledge sync (syncCourseEmbeddings in lib/admin/syncKnowledge.ts,
+// lib/academy/lesson-embeddings.ts): calls are paced and a 429 or 503 is retried with backoff (a
+// per-day quota is not retried), lessons not edited since their last embedding are skipped, and a
+// failed lesson keeps its old embedding. ?force=1 re-embeds every lesson.
+// Work.WitUS's Platform Guide courses share the `courses` table and are refused here.
+// The pacer is per request: two requests at once (or one during a nightly sync) are not paced
+// against each other.
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createServiceClient } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/server';
+import { syncCourseEmbeddings } from '@/lib/admin/syncKnowledge';
+import { isCentosCourse } from '@/lib/academy/lesson-embeddings';
+import { CENTOS_PLATFORM_GUIDE_TITLES } from '@/lib/academy/tutorial-series';
+
+// Paced at about one call a second: a big course takes minutes. A run cut off by the limit keeps
+// what it wrote; pressing the button again carries on with the rest.
+export const maxDuration = 300;
 
 function getDb() {
   return createServiceClient(
@@ -13,35 +28,9 @@ function getDb() {
   );
 }
 
-// gemini-embedding-001 outputs 3072 dims by default; pin to 768 to match schema
-const EMBEDDING_MODEL = 'gemini-embedding-001';
-
-async function getEmbedding(text: string): Promise<number[]> {
-  const apiKey = process.env.GOOGLE_GEMINI_API_KEY;
-  if (!apiKey) throw new Error('GOOGLE_GEMINI_API_KEY not set');
-
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${EMBEDDING_MODEL}:embedContent`;
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-    body: JSON.stringify({
-      content: { parts: [{ text }] },
-      outputDimensionality: 768,
-    }),
-  });
-
-  if (!response.ok) {
-    const err = await response.text();
-    throw new Error(`Gemini embedding error: ${err}`);
-  }
-
-  const data = await response.json();
-  return data.embedding?.values ?? [];
-}
-
 type Params = { params: Promise<{ id: string }> };
 
-export async function POST(_req: NextRequest, { params }: Params) {
+export async function POST(req: NextRequest, { params }: Params) {
   const { id: courseId } = await params;
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -51,7 +40,7 @@ export async function POST(_req: NextRequest, { params }: Params) {
 
   const { data: course } = await db
     .from('courses')
-    .select('teacher_id, navigation_mode')
+    .select('teacher_id, navigation_mode, title, category')
     .eq('id', courseId)
     .single();
 
@@ -62,33 +51,24 @@ export async function POST(_req: NextRequest, { params }: Params) {
   if (course.navigation_mode !== 'cyoa') {
     return NextResponse.json({ error: 'Course is not in CYOA mode' }, { status: 400 });
   }
-
-  const { data: lessons } = await db
-    .from('lessons')
-    .select('id, title, text_content')
-    .eq('course_id', courseId);
-
-  if (!lessons?.length) {
-    return NextResponse.json({ processed: 0 });
+  if (!isCentosCourse(course, CENTOS_PLATFORM_GUIDE_TITLES)) {
+    return NextResponse.json({ error: 'This guide belongs to Work.WitUS; CentenarianOS does not embed it.' }, { status: 400 });
+  }
+  if (!process.env.GOOGLE_GEMINI_API_KEY) {
+    return NextResponse.json({ error: 'GOOGLE_GEMINI_API_KEY is not set in environment variables.' }, { status: 500 });
   }
 
-  let processed = 0;
-  const errors: string[] = [];
-
-  for (const lesson of lessons) {
-    const text = [lesson.title, lesson.text_content].filter(Boolean).join('\n\n');
-    if (!text.trim()) continue;
-
-    try {
-      const embedding = await getEmbedding(text);
-      await db
-        .from('lesson_embeddings')
-        .upsert({ lesson_id: lesson.id, embedding }, { onConflict: 'lesson_id' });
-      processed++;
-    } catch (e) {
-      errors.push(`${lesson.id}: ${e instanceof Error ? e.message : 'Unknown error'}`);
-    }
+  const force = req.nextUrl.searchParams.get('force') === '1';
+  try {
+    const result = await syncCourseEmbeddings({ courseId, force });
+    return NextResponse.json({
+      succeeded: result.succeeded,
+      skipped: result.skipped,
+      failed: result.failed,
+      total: result.total,
+      failedTitles: result.failedTitles.length > 0 ? result.failedTitles : undefined,
+    });
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : 'Embedding failed' }, { status: 500 });
   }
-
-  return NextResponse.json({ processed, errors: errors.length > 0 ? errors : undefined });
 }

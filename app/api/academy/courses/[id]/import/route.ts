@@ -235,6 +235,9 @@ export async function POST(request: NextRequest, { params }: Params) {
           stats.errors.push(`Row ${i + 1} "${title}": no recognized columns with values; nothing to update.`);
           stats.lessons_skipped++;
         } else {
+          // Bump updated_at so the lesson-embedding sync sees the change and re-embeds it
+          // (lib/academy/lesson-embeddings.ts skips lessons not edited since their embedding).
+          updateData.updated_at = new Date().toISOString();
           const { error: updateErr } = await db
             .from('lessons')
             .update(updateData)

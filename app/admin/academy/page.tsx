@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { GraduationCap, Percent, CreditCard, Save, Loader2, BookOpen, RefreshCw, CheckCircle, Tags, Plus, Trash2, ChevronRight } from 'lucide-react';
+import { knowledgeSyncMessage } from '@/lib/admin/knowledge-sync-message';
 
 interface Settings {
   teacher_fee_percent: string;
@@ -64,8 +65,7 @@ export default function AdminAcademyPage() {
       const r = await fetch('/api/admin/knowledge/refresh', { method: 'POST' });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error ?? 'Sync failed');
-      const msg = `Help: ${d.helpArticles?.succeeded ?? 0} updated, ${d.helpArticles?.skipped ?? 0} unchanged${d.helpArticles?.failed ? `, ${d.helpArticles.failed} failed (old versions kept)` : ''} · Courses: ${d.courses?.processed ?? 0} lessons embedded`;
-      setSyncResult(msg);
+      setSyncResult(knowledgeSyncMessage(d));
       setSyncStatus('done');
       setLastSyncedAt(d.timestamp ?? new Date().toISOString());
     } catch (e) {
