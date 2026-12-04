@@ -165,6 +165,18 @@ export async function startSession(
     }
   }
 
+  // The program's calendar starts with its first workout (migration 240).
+  // Before 240 the column does not exist and the update fails quietly.
+  if (day) {
+    await db
+      .from('workout_programs')
+      .update({ started_on: date })
+      .eq('id', day.program_id)
+      .eq('user_id', userId)
+      .is('started_on', null)
+      .then(() => undefined, () => undefined);
+  }
+
   if (template && template.user_id === userId) {
     await db
       .from('workout_templates')
