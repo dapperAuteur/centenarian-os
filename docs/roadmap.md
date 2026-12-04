@@ -3,13 +3,17 @@ app: centenarianos
 name: CentenarianOS
 stage: live
 url: https://www.centenarianos.com
-updated: 2026-12-03
+updated: 2026-12-04
 ---
 
 ## Live now
 - Correlations, retrospective and weekly review across health, habits, focus, nutrition and finance
 - Planner, workouts, exercises, recipes, metrics and the Centenarian Engine
 - Set-by-set workout logging with last time, suggested next weight, rest timer and history graphs; system exercise library of about 180 with search by other names
+- Workout progress for any period (all time, chosen dates, by week or month) and by workout, comparing every session of one template
+- Blocks in workout templates (superset, circuit, intervals, EMOM, AMRAP) run round by round, with block timers that beep and an AMRAP score (plan 75)
+- Multi-week workout programs: built from your templates in the program builder, or imported from a .json file or a .csv or .xlsx spreadsheet; Up next and progress per program; export of templates and programs (plans 72, 75)
+- Bodyweight exercises with added load, an editable workout length, and a help search rebuild button on the admin dashboard
 - Finance from statement CSV and PDF import, transfer tracking, budgets from history and vendor bills
 - One-way Google Calendar sync
 - Income and work-schedule events received from Work.WitUS
@@ -20,9 +24,10 @@ updated: 2026-12-03
 - Decomposition into one job per app (plan 49): Work.WitUS separation is partly done (plan 55)
 - Media to Stream.WitUS (plan 49, Stage 1): export in 500-row parts for Stream's import limit, no likes or shares on media, export link on the Data Hub (branch feat/media-retire-to-stream); then a production export and import hand check (witus task 146)
 - RideWitUS endpoints and events (plan 70, wave 1): tracked contract at docs/integrations/ridewitus-contract.md with shared signing test vectors; the calendar activity feed now goes through the outbox (retried when RideWitUS is down) and RideWitUS Sync now can re-send calendar events
-- Workout programs (plans 72 to 74), waiting on one merge (bundle `bundle/workouts-2026-12-03`, task 95): fixes from first use (last time, other-name search, plan fields in view, added load, editable duration, help ingest button), Progress for any window and by workout, multi-week programs with an import file and a program page (migrations 236, 237), and blocks in templates (superset, circuit, intervals, EMOM, AMRAP) run round by round with timers and beeps (plan 75, migration 238), a program builder from templates, and import from a spreadsheet (.csv or .xlsx) with samples, and export of templates and programs (plan 75). Next: sharing logs with a trainer (task 91)
+- Workouts, first real use (task 95): a check of migrations 236 to 238, the help search rebuild, importing your program and the course workouts, and fixing what that first run finds
 
 ## Next
+- Sharing workout logs with a trainer (plan 72, Phase 4), after task 91
 - Confirm the Work.WitUS database separation and update the database section of this repo's docs
 - Refreshed Phase 3 plan for the Work.WitUS table move (plan 55)
 
