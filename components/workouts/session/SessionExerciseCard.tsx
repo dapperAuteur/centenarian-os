@@ -11,6 +11,7 @@ import { DEFAULT_WEIGHT_STEP, convertWeight, roundToStep, suggestNext, type Weig
 import { formatRange, formatSetsLine, suggestionText, targetParts } from '@/lib/workouts/format';
 import { MAX_SETS_PER_EXERCISE, type SetKind } from '@/lib/workouts/session-shape';
 import SetRow from './SetRow';
+import Countdown from './Countdown';
 import type { SaveResult, SessionExerciseView, SetEntry, SetView } from './types';
 
 interface Props {
@@ -25,6 +26,12 @@ interface Props {
   onChange: (exercise: SessionExerciseView, body: Record<string, unknown>) => Promise<string>;
   onRemove: (exercise: SessionExerciseView) => Promise<string>;
   onShowHistory: (exercise: SessionExerciseView) => void;
+  /** "A2": its place in the workout. Without it the card says "Exercise 3". */
+  label?: string;
+  /** Inside a block: show only this round's set row (round N is set N). */
+  onlySetNumber?: number | null;
+  /** Inside a block: this exercise is up now. */
+  highlighted?: boolean;
 }
 
 const DAY = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -34,6 +41,7 @@ const EXTENDED_TECHNIQUES = new Set(['failure_partials', 'myo_reps', 'drop_set',
 
 export default function SessionExerciseCard({
   exercise, unit, position, progressionPercent = 10, onSaveSet, onRemoveSet, onChange, onRemove, onShowHistory,
+  label, onlySetNumber = null, highlighted = false,
 }: Props) {
   const [warmupRows, setWarmupRows] = useState(0);
   const [panel, setPanel] = useState<'none' | 'swap' | 'remove' | 'how'>('none');
@@ -48,6 +56,10 @@ export default function SessionExerciseCard({
   const highest = (kind: SetKind) => savedOf(kind).reduce((max, s) => Math.max(max, s.set_number), 0);
 
   const workingCount = Math.min(Math.max(exercise.sets_planned ?? 0, highest('working'), 1), MAX_SETS_PER_EXERCISE);
+  // Inside a block one round shows at a time; an AMRAP can go past its planned sets.
+  const roundView = onlySetNumber != null && onlySetNumber >= 1 && onlySetNumber <= MAX_SETS_PER_EXERCISE;
+  const workingNumbers = roundView ? [onlySetNumber as number] : Array.from({ length: workingCount }, (_, i) => i + 1);
+  const timedSeconds = exercise.is_timed ? exercise.duration_sec ?? exercise.reps_max ?? exercise.reps_min ?? null : null;
   const warmupCount = Math.min(Math.max(warmupRows, highest('warmup')), MAX_SETS_PER_EXERCISE);
 
   // The suggestion for today, from last time. A first-time exercise takes the
@@ -95,10 +107,17 @@ export default function SessionExerciseCard({
     'min-h-11 px-3 inline-flex items-center gap-1.5 rounded-lg border border-gray-200 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-60';
 
   return (
-    <section aria-labelledby={headingId} className="bg-white border border-gray-200 rounded-2xl p-4 space-y-3">
+    <section
+      id={`card-${exercise.id}`}
+      aria-labelledby={headingId}
+      className={`scroll-mt-4 bg-white border rounded-2xl p-4 space-y-3 ${highlighted ? 'border-sky-500 ring-2 ring-sky-200' : 'border-gray-200'}`}
+    >
       <header className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-xs font-medium text-gray-600">Exercise {position}</p>
+          <p className="text-xs font-medium text-gray-600">
+            {label ?? `Exercise ${position}`}
+            {highlighted && <span className="ml-2 text-sky-800 font-semibold">Up now</span>}
+          </p>
           <h2 id={headingId} className="text-lg font-bold text-gray-900 leading-snug">{exercise.name}</h2>
           {exercise.substituted_for && (
             <p className="text-xs text-fuchsia-700 mt-0.5">In place of {exercise.substituted_for}</p>
@@ -245,6 +264,8 @@ export default function SessionExerciseCard({
 
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
 
+      {timedSeconds != null && timedSeconds > 0 && <Countdown seconds={timedSeconds} name={exercise.name} />}
+
       <div className="space-y-1">
         <div className="grid grid-cols-[2.75rem_1.3fr_1fr_0.9fr_auto] gap-1.5 px-2 text-[11px] font-medium text-gray-600" aria-hidden="true">
           <span />
@@ -254,7 +275,7 @@ export default function SessionExerciseCard({
           <span className="min-w-16" />
         </div>
 
-        {Array.from({ length: warmupCount }, (_, i) => i + 1).map((n) => (
+        {!roundView && Array.from({ length: warmupCount }, (_, i) => i + 1).map((n) => (
           <SetRow
             key={`w-${n}-${unit}`}
             idPrefix={`${exercise.id}-w${n}`}
@@ -272,11 +293,12 @@ export default function SessionExerciseCard({
           />
         ))}
 
-        {Array.from({ length: workingCount }, (_, i) => i + 1).map((n) => (
+        {workingNumbers.map((n) => (
           <SetRow
             key={`s-${n}-${unit}`}
             idPrefix={`${exercise.id}-s${n}`}
-            label={`Set ${n}`}
+            label={roundView ? `Round ${n}` : `Set ${n}`}
+            shortLabel={roundView ? `Rd ${n}` : undefined}
             unit={unit}
             saved={savedAt('working', n)}
             suggestedWeight={suggestedWeight}
@@ -290,6 +312,7 @@ export default function SessionExerciseCard({
         ))}
       </div>
 
+      {!roundView && (
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
@@ -318,6 +341,7 @@ export default function SessionExerciseCard({
           <Plus className="w-4 h-4" aria-hidden="true" /> Warm-up set{warmupHint && warmupHint !== '0' ? ` (plan: ${warmupHint})` : ''}
         </button>
       </div>
+      )}
 
       <div>
         <label htmlFor={`${exercise.id}-notes`} className="block text-xs font-medium text-gray-600 mb-1">Your notes for this exercise</label>

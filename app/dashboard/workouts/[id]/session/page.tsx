@@ -13,10 +13,13 @@ import { ArrowLeft, Plus } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
 import ExercisePicker from '@/components/exercises/ExercisePicker';
 import SessionExerciseCard from '@/components/workouts/session/SessionExerciseCard';
+import SessionBlockCard, { workingCounts } from '@/components/workouts/session/SessionBlockCard';
 import RestTimer from '@/components/workouts/session/RestTimer';
 import ExerciseHistoryPanel from '@/components/workouts/history/ExerciseHistoryPanel';
 import { offlineFetch, isQueuedResponse } from '@/lib/offline/offline-fetch';
-import type { WeightUnit } from '@/lib/workouts/prescription';
+import { convertWeight, type WeightUnit } from '@/lib/workouts/prescription';
+import { afterSet, cleanBlocks, groupForDisplay, timerSteps, type DisplayItem } from '@/lib/workouts/blocks';
+import { autoAdvanceOn, setAutoAdvance as saveAutoAdvance } from '@/lib/workouts/beeper';
 import type { SetKind } from '@/lib/workouts/session-shape';
 import type { SaveResult, SessionExerciseView, SessionView, SetEntry, SetView } from '@/components/workouts/session/types';
 
@@ -36,6 +39,19 @@ const FEELINGS = [
 
 const DATE = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 const longDate = (date: string) => DATE.format(new Date(`${date.slice(0, 10)}T12:00:00Z`));
+
+/** Scrolls a card into view, gently unless the reader asked for less motion. */
+function scrollToCard(elementId: string) {
+  requestAnimationFrame(() => {
+    const el = document.getElementById(elementId);
+    if (!el) return;
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+  });
+}
+
+const itemElementId = (item: DisplayItem<SessionExerciseView>) =>
+  item.type === 'single' ? `card-${item.exercise.id}` : `blockcard-${item.block.key}`;
 
 async function errorFrom(res: Response, fallback: string): Promise<string> {
   try {
@@ -61,6 +77,9 @@ export default function WorkoutSessionPage() {
   const [rest, setRest] = useState<{ startedAt: number; name: string; min: number | null; max: number | null } | null>(null);
   const [historyFor, setHistoryFor] = useState<SessionExerciseView | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  // After Done, go to the next exercise on its own (kept on this device).
+  const [autoAdvance, setAutoAdvanceState] = useState(true);
+  useEffect(() => setAutoAdvanceState(autoAdvanceOn()), []);
 
   const [addName, setAddName] = useState('');
   const [addId, setAddId] = useState<string | null>(null);
@@ -124,7 +143,8 @@ export default function WorkoutSessionPage() {
     sets: [...ex.sets.filter((s) => !(s.kind === set.kind && s.set_number === set.set_number)), set],
   });
 
-  const handleSaveSet = async (ex: SessionExerciseView, kind: SetKind, setNumber: number, entry: SetEntry): Promise<SaveResult> => {
+  /** Saves one set and updates the screen. No rest timer or scrolling. */
+  const saveSet = async (ex: SessionExerciseView, kind: SetKind, setNumber: number, entry: SetEntry): Promise<{ result: SaveResult; saved: SetView | null }> => {
     const payload = { log_exercise_id: ex.id, kind, set_number: setNumber, weight_unit: unit, ...entry };
     try {
       const res = await offlineFetch(`/api/workouts/logs/${id}/sets`, {
@@ -133,18 +153,86 @@ export default function WorkoutSessionPage() {
         body: JSON.stringify(payload),
       });
       const queued = isQueuedResponse(res);
-      if (!res.ok && !queued) return { state: 'error', message: await errorFrom(res, 'This set was not saved. Check your connection and press Done again.') };
-      const saved: SetView = queued
+      if (!res.ok && !queued) return { result: { state: 'error', message: await errorFrom(res, 'This set was not saved. Check your connection and press Done again.') }, saved: null };
+      const raw: SetView = queued
         ? { ...payload, technique: null, completed_at: new Date().toISOString() }
         : ((await res.json()).set as SetView);
-      updateExercise(ex.id, (current) => withSet(current, { ...saved, weight: saved.weight == null ? null : Number(saved.weight), rpe: saved.rpe == null ? null : Number(saved.rpe) }));
-      if (kind === 'working') {
-        setRest({ startedAt: Date.now(), name: ex.name, min: ex.rest_sec_min ?? ex.rest_sec ?? null, max: ex.rest_sec_max ?? ex.rest_sec ?? null });
-      }
-      return { state: queued ? 'queued' : 'saved' };
+      const saved = { ...raw, weight: raw.weight == null ? null : Number(raw.weight), rpe: raw.rpe == null ? null : Number(raw.rpe) };
+      updateExercise(ex.id, (current) => withSet(current, saved));
+      return { result: { state: queued ? 'queued' : 'saved' }, saved };
     } catch {
-      return { state: 'error', message: 'This set was not saved. Check your connection and press Done again.' };
+      return { result: { state: 'error', message: 'This set was not saved. Check your connection and press Done again.' }, saved: null };
     }
+  };
+
+  /**
+   * After a working set: the rest timer, and (when the choice is on) a scroll
+   * to what comes next. Inside a block the block decides both: a circuit's
+   * short rest between exercises, none in a superset, the rest between rounds
+   * after a round's last exercise. A block with its own clock keeps time itself.
+   */
+  const afterWorkingSet = (ex: SessionExerciseView, setNumber: number, saved: SetView) => {
+    if (state.status !== 'ready') return;
+    const { session } = state;
+    const blocks = cleanBlocks(session.log.blocks);
+    const items = groupForDisplay(session.exercises, blocks);
+    const itemIndex = items.findIndex((item) =>
+      item.type === 'single' ? item.exercise.id === ex.id : item.exercises.some((m) => m.exercise.id === ex.id),
+    );
+    const item = items[itemIndex];
+    const nextItem = items[itemIndex + 1];
+
+    if (item?.type === 'block') {
+      const members = item.exercises.map((m) => m.exercise);
+      const before = workingCounts(members);
+      const after = workingCounts(members.map((m) => (m.id === ex.id ? withSet(m, saved) : m)));
+      const next = afterSet(item.block, before, after);
+      const hasClock = timerSteps(item.block, members.length).length > 0;
+      setRest(!hasClock && next.restSec
+        ? { startedAt: Date.now(), name: next.roundDone ? `round ${Math.min(...before) + 1}` : ex.name, min: next.restSec, max: next.restSec }
+        : null);
+      if (!autoAdvance || hasClock) return;
+      if (next.blockDone) {
+        if (nextItem) scrollToCard(itemElementId(nextItem));
+      } else if (next.next != null && members[next.next] && members[next.next].id !== ex.id) {
+        scrollToCard(`card-${members[next.next].id}`);
+      }
+      return;
+    }
+
+    setRest({ startedAt: Date.now(), name: ex.name, min: ex.rest_sec_min ?? ex.rest_sec ?? null, max: ex.rest_sec_max ?? ex.rest_sec ?? null });
+    // Straight sets: move on once the planned sets are all done.
+    const planned = Math.max(ex.sets_planned ?? 0, 1);
+    if (autoAdvance && setNumber >= planned && nextItem) scrollToCard(itemElementId(nextItem));
+  };
+
+  const handleSaveSet = async (ex: SessionExerciseView, kind: SetKind, setNumber: number, entry: SetEntry): Promise<SaveResult> => {
+    const { result, saved } = await saveSet(ex, kind, setNumber, entry);
+    if (saved && kind === 'working') afterWorkingSet(ex, setNumber, saved);
+    return result;
+  };
+
+  /**
+   * AMRAP "Round N done": a set of every exercise in the block, at the last
+   * round's weight and reps, or the plan's reps when this is the first round.
+   */
+  const handleRoundDone = async (members: SessionExerciseView[], round: number): Promise<string> => {
+    for (const ex of members) {
+      if (ex.sets.some((s) => s.kind === 'working' && s.set_number === round)) continue;
+      const prior = ex.sets
+        .filter((s) => s.kind === 'working' && s.set_number < round)
+        .sort((a, b) => b.set_number - a.set_number)[0];
+      const entry: SetEntry = {
+        weight: prior?.weight == null ? null : Math.round(convertWeight(prior.weight, prior.weight_unit, unit) * 10) / 10,
+        reps: ex.is_timed ? null : prior?.reps ?? ex.reps_max ?? ex.reps_min ?? null,
+        duration_sec: ex.is_timed ? prior?.duration_sec ?? ex.duration_sec ?? ex.reps_max ?? ex.reps_min ?? null : null,
+        rpe: null,
+        extra_reps: null,
+      };
+      const { result } = await saveSet(ex, 'working', round, entry);
+      if (result.state === 'error') return `${ex.name}: ${result.message}`;
+    }
+    return '';
   };
 
   const handleRemoveSet = async (ex: SessionExerciseView, kind: SetKind, setNumber: number): Promise<SaveResult> => {
@@ -299,6 +387,8 @@ export default function WorkoutSessionPage() {
   const elapsed = finished ? null : minutesBetween(log.started_at, now);
   const setsDone = exercises.reduce((sum, ex) => sum + ex.sets.filter((s) => s.kind === 'working').length, 0);
   const setsPlanned = exercises.reduce((sum, ex) => sum + Math.max(ex.sets_planned ?? 0, ex.sets.filter((s) => s.kind === 'working').length), 0);
+  const items = groupForDisplay(exercises, cleanBlocks(log.blocks));
+  const hasBlocks = items.some((item) => item.type === 'block');
 
   return (
     <div className="max-w-2xl mx-auto px-4 pt-6 pb-48 space-y-4">
@@ -316,6 +406,16 @@ export default function WorkoutSessionPage() {
             </p>
           </div>
         </div>
+
+        <label className="min-h-11 inline-flex items-center gap-2 text-sm text-gray-800 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={autoAdvance}
+            onChange={(e) => { setAutoAdvanceState(e.target.checked); saveAutoAdvance(e.target.checked); }}
+            className="w-5 h-5 rounded border-gray-300 text-sky-600 focus:ring-sky-500"
+          />
+          After Done, go to the next exercise on its own
+        </label>
 
         <fieldset className="flex items-center gap-3">
           <legend className="sr-only">Weight unit</legend>
@@ -344,20 +444,39 @@ export default function WorkoutSessionPage() {
         </p>
       )}
 
-      {exercises.map((ex, i) => (
-        <SessionExerciseCard
-          key={`${ex.id}-${ex.name}`}
-          exercise={ex}
-          unit={unit}
-          position={i + 1}
-          progressionPercent={state.session.progression_percent ?? 10}
-          onSaveSet={handleSaveSet}
-          onRemoveSet={handleRemoveSet}
-          onChange={handleChangeExercise}
-          onRemove={handleRemoveExercise}
-          onShowHistory={setHistoryFor}
-        />
-      ))}
+      {items.map((item) =>
+        item.type === 'single' ? (
+          <SessionExerciseCard
+            key={`${item.exercise.id}-${item.exercise.name}`}
+            exercise={item.exercise}
+            unit={unit}
+            position={item.index + 1}
+            label={hasBlocks ? `${item.letter}1` : undefined}
+            progressionPercent={state.session.progression_percent ?? 10}
+            onSaveSet={handleSaveSet}
+            onRemoveSet={handleRemoveSet}
+            onChange={handleChangeExercise}
+            onRemove={handleRemoveExercise}
+            onShowHistory={setHistoryFor}
+          />
+        ) : (
+          <SessionBlockCard
+            key={`block-${item.block.key}`}
+            block={item.block}
+            letter={item.letter}
+            exercises={item.exercises.map((m) => m.exercise)}
+            unit={unit}
+            progressionPercent={state.session.progression_percent ?? 10}
+            onSaveSet={handleSaveSet}
+            onRemoveSet={handleRemoveSet}
+            onChange={handleChangeExercise}
+            onRemove={handleRemoveExercise}
+            onShowHistory={setHistoryFor}
+            onRoundDone={handleRoundDone}
+            onFollow={(ex) => { if (autoAdvance) scrollToCard(`card-${ex.id}`); }}
+          />
+        ),
+      )}
 
       <section aria-labelledby="add-exercise-title" className="bg-white border border-dashed border-gray-300 rounded-2xl p-4 space-y-2">
         <h2 id="add-exercise-title" className="text-sm font-semibold text-gray-900">Add an exercise</h2>
