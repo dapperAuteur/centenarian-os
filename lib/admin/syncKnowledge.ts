@@ -1,11 +1,16 @@
 // lib/admin/syncKnowledge.ts
 // Shared logic for syncing help articles, course embeddings, and context timestamp.
 // Called by: daily cron (/api/admin/demo/reset) and on-demand (/api/admin/knowledge/refresh).
+// The per-course "generate embeddings" button (app/api/academy/courses/[id]/generate-embeddings)
+// calls syncCourseEmbeddings for its one course.
 
 import { createClient } from '@supabase/supabase-js';
 import { HELP_ARTICLES } from '@/lib/help/articles';
 import { retryDelayMs, shortGeminiError } from '@/lib/help/ingest-plan';
 import { EmbedError, syncHelpArticlesWith, type HelpArticlesDb, type SyncHelpResult } from '@/lib/help/sync-help-articles';
+import { createEmbedPacer, type EmbedPacer } from '@/lib/embeddings/paced-embed';
+import { syncLessonEmbeddingsWith, type LessonEmbeddingsDb, type SyncLessonsResult } from '@/lib/academy/lesson-embeddings';
+import { CENTOS_PLATFORM_GUIDE_TITLES } from '@/lib/academy/tutorial-series';
 
 const EMBEDDING_MODEL = 'gemini-embedding-001';
 
@@ -64,11 +69,21 @@ function envNumber(name: string): number | undefined {
   return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
+/**
+ * The one pacer for a process's Gemini embedding calls. Pace: HELP_SYNC_MIN_INTERVAL_MS (gap
+ * between call starts), optional; set it from the Gemini project's quota page, not from a guess.
+ */
+export function createKnowledgePacer(): EmbedPacer {
+  return createEmbedPacer({ minIntervalMs: envNumber('HELP_SYNC_MIN_INTERVAL_MS') });
+}
+
 export type HelpSyncSummary = SyncHelpResult | (Pick<SyncHelpResult, 'succeeded' | 'failed'> & { error: string });
+
+export type CourseSyncSummary = SyncLessonsResult | (Pick<SyncLessonsResult, 'succeeded' | 'failed'> & { error: string });
 
 export interface SyncResult {
   helpArticles: HelpSyncSummary;
-  courses: { processed: number; errors: number };
+  courses: CourseSyncSummary;
   timestamp: string;
 }
 
@@ -82,10 +97,11 @@ export interface SyncResult {
  * (app/api/admin/help/ingest/route.ts) uses it, so both paths share this one code path.
  */
 export async function syncHelpArticles(
-  { batch }: { batch?: { offset: number; limit: number } } = {},
+  { batch, pacer }: { batch?: { offset: number; limit: number }; pacer?: EmbedPacer } = {},
 ): Promise<SyncHelpResult> {
   const result = await syncHelpArticlesWith({
     batch,
+    pacer,
     // Cast: supabase-js's select-string generics are too deep for tsc to match against the narrow
     // interface (TS2589). The calls used are select/eq/is, upsert(onConflict), delete/eq/in.
     db: getDb() as unknown as HelpArticlesDb,
@@ -111,47 +127,35 @@ export async function syncHelpArticles(
   return result;
 }
 
-/** Regenerate embeddings for all published CYOA courses. */
-export async function syncCourseEmbeddings(): Promise<{ processed: number; errors: number }> {
-  const db = getDb();
-
-  // Get all published CYOA courses
-  const { data: courses } = await db
-    .from('courses')
-    .select('id')
-    .eq('is_published', true)
-    .eq('navigation_mode', 'cyoa');
-
-  if (!courses?.length) return { processed: 0, errors: 0 };
-
-  let processed = 0;
-  let errors = 0;
-
-  for (const course of courses) {
-    const { data: lessons } = await db
-      .from('lessons')
-      .select('id, title, text_content')
-      .eq('course_id', course.id);
-
-    if (!lessons?.length) continue;
-
-    for (const lesson of lessons) {
-      const text = [lesson.title, lesson.text_content].filter(Boolean).join('\n\n');
-      if (!text.trim()) continue;
-
-      try {
-        const embedding = await getEmbedding(text);
-        await db
-          .from('lesson_embeddings')
-          .upsert({ lesson_id: lesson.id, embedding: `[${embedding.join(',')}]` }, { onConflict: 'lesson_id' });
-        processed++;
-      } catch {
-        errors++;
-      }
-    }
-  }
-
-  return { processed, errors };
+/**
+ * Embed the new and changed lessons of CentOS's published CYOA courses, or of one course
+ * (courseId). Work.WitUS's Platform Guide courses in the shared `courses` table are left out, and
+ * unchanged lessons are skipped (lib/academy/lesson-embeddings.ts). `force` re-embeds every lesson.
+ */
+export async function syncCourseEmbeddings(
+  { pacer, courseId, force }: { pacer?: EmbedPacer; courseId?: string; force?: boolean } = {},
+): Promise<SyncLessonsResult> {
+  const result = await syncLessonEmbeddingsWith({
+    db: getDb() as unknown as LessonEmbeddingsDb,
+    embed: getEmbedding,
+    pacer: pacer ?? createKnowledgePacer(),
+    centosGuideTitles: CENTOS_PLATFORM_GUIDE_TITLES,
+    courseId,
+    force,
+  });
+  const log = result.failed > 0 ? console.warn : console.log;
+  log('[knowledge] lesson embeddings', {
+    succeeded: result.succeeded,
+    failed: result.failed,
+    skipped: result.skipped,
+    total: result.total,
+    courses: result.courses,
+    excludedCourses: result.excludedCourses,
+    failedTitles: result.failedTitles,
+    ...(courseId ? { courseId } : {}),
+    ...(force ? { force } : {}),
+  });
+  return result;
 }
 
 /** Update the knowledge sync timestamp in platform_settings. */
@@ -166,25 +170,33 @@ export async function updateContextTimestamp(): Promise<string> {
   return now;
 }
 
-/** Run all sync tasks. Returns combined results. */
-export async function syncAllKnowledge(): Promise<SyncResult> {
-  const [helpResult, courseResult] = await Promise.allSettled([
-    syncHelpArticles(),
-    syncCourseEmbeddings(),
-  ]);
+/**
+ * Run all sync tasks. Returns combined results. The help sync and the lesson sync share ONE pacer
+ * and run one after the other, so their Gemini calls never overlap and the gap between call starts
+ * holds across both. `forceCourses` re-embeds every lesson in scope.
+ */
+export async function syncAllKnowledge({ forceCourses = false }: { forceCourses?: boolean } = {}): Promise<SyncResult> {
+  const pacer = createKnowledgePacer();
+  const settle = async <T>(run: () => Promise<T>): Promise<PromiseSettledResult<T>> => {
+    try {
+      return { status: 'fulfilled', value: await run() };
+    } catch (reason) {
+      return { status: 'rejected', reason };
+    }
+  };
+  const helpResult = await settle(() => syncHelpArticles({ pacer }));
+  const courseResult = await settle(() => syncCourseEmbeddings({ pacer, force: forceCourses }));
 
+  const message = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
   if (helpResult.status === 'rejected') console.error('[knowledge] help sync failed:', helpResult.reason);
   const helpArticles: HelpSyncSummary = helpResult.status === 'fulfilled'
     ? helpResult.value
-    : {
-        succeeded: 0,
-        failed: HELP_ARTICLES.length,
-        error: helpResult.reason instanceof Error ? helpResult.reason.message : String(helpResult.reason),
-      };
+    : { succeeded: 0, failed: HELP_ARTICLES.length, error: message(helpResult.reason) };
 
-  const courses = courseResult.status === 'fulfilled'
+  if (courseResult.status === 'rejected') console.error('[knowledge] lesson embeddings failed:', courseResult.reason);
+  const courses: CourseSyncSummary = courseResult.status === 'fulfilled'
     ? courseResult.value
-    : { processed: 0, errors: -1 };
+    : { succeeded: 0, failed: 0, error: message(courseResult.reason) };
 
   const timestamp = await updateContextTimestamp();
 

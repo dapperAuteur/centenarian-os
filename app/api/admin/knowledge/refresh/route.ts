@@ -1,5 +1,6 @@
 // app/api/admin/knowledge/refresh/route.ts
 // POST: Admin-only on-demand trigger to re-sync help articles + course embeddings.
+// ?force=1 re-embeds every lesson of CentOS's CYOA courses, changed or not (lib/academy/lesson-embeddings.ts).
 
 import { NextResponse } from 'next/server';
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
@@ -31,14 +32,15 @@ async function getAdminUser() {
   return user;
 }
 
-export async function POST() {
+export async function POST(req: Request) {
   const adminUser = await getAdminUser();
   if (!adminUser || adminUser.email !== process.env.ADMIN_EMAIL) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 
   try {
-    const result = await syncAllKnowledge();
+    const forceCourses = new URL(req.url).searchParams.get('force') === '1';
+    const result = await syncAllKnowledge({ forceCourses });
     return NextResponse.json(result);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

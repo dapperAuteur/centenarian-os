@@ -40,7 +40,7 @@ export default function NavigationStructureTab({ course, courseId, saveCourseFie
       const r = await offlineFetch(`/api/academy/courses/${courseId}/generate-embeddings`, { method: 'POST' });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error);
-      setEmbeddingResult(`Generated embeddings for ${d.processed} lessons.`);
+      setEmbeddingResult(`Lessons: ${d.succeeded ?? 0} updated, ${d.skipped ?? 0} unchanged${d.failed ? `, ${d.failed} failed (any old version kept)` : ''}.`);
     } catch (e) {
       setEmbeddingResult(e instanceof Error ? e.message : 'Failed');
     } finally {
