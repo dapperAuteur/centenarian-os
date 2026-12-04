@@ -42,6 +42,7 @@ import {
   ClipboardCheck,
   Wallet,
   type LucideIcon,
+  UsersRound,
 } from 'lucide-react';
 
 export interface NavItem {
@@ -87,6 +88,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { label: 'Wearables', href: '/dashboard/settings/wearables', icon: Watch, paid: true },
       { label: 'Workouts', href: '/dashboard/workouts', icon: Dumbbell, paid: true },
       { label: 'Exercises', href: '/dashboard/exercises', icon: ListChecks, paid: true },
+      // Workouts others share with you as their Viewer or Trainer (plan 77). Free: no plan needed.
+      { label: 'Shared with you', href: '/dashboard/shared-training', icon: UsersRound, paid: false },
       { label: 'Correlations', href: '/dashboard/correlations', icon: TrendingUp, paid: true },
       { label: 'Analytics', href: '/dashboard/analytics', icon: ChartNetwork, paid: true },
     ],
