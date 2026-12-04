@@ -18,7 +18,14 @@
 // The old sync deleted every CentOS row first and then embedded one call at a time with no retry;
 // a rate-limited run left about half the articles (91 of 182 on 2026-12-04).
 //
+// Pacing and retry live in lib/embeddings/paced-embed.ts, shared with the lesson-embedding sync.
+// syncAllKnowledge passes one pacer to both (SyncHelpDeps.pacer) so their calls never overlap.
+//
 // No '@/' imports, so it loads under `node --test --experimental-strip-types`.
+
+import { createEmbedPacer, EmbedError, type EmbedPacer, type PaceOptions } from '../embeddings/paced-embed.ts';
+
+export { EmbedError };
 
 /** CentenarianOS's value in help_articles.app. Must match the help chat's app_filter and the ingest route. */
 export const CENTOS_HELP_APP = 'centenarian';
@@ -57,44 +64,12 @@ export interface HelpArticlesDb {
 }
 
 /**
- * An embedding call that failed. `status` is the HTTP status, if any. `retryAfterMs` is how long the
- * API asked us to wait (a Retry-After header or Gemini's retryDelay). `retryable` defaults to true for
- * 429 and 503 only; set it to false for a 429 that will not clear soon (a daily quota).
+ * Pacing and retry (lib/embeddings/paced-embed.ts PaceOptions) plus how many articles are embedded
+ * at once. syncKnowledge.ts lets HELP_SYNC_MIN_INTERVAL_MS and HELP_SYNC_CONCURRENCY override them.
  */
-export class EmbedError extends Error {
-  status?: number;
-  retryAfterMs?: number;
-  retryable: boolean;
-  constructor(message: string, opts: { status?: number; retryAfterMs?: number; retryable?: boolean } = {}) {
-    super(message);
-    this.name = 'EmbedError';
-    this.status = opts.status;
-    this.retryAfterMs = opts.retryAfterMs;
-    this.retryable = opts.retryable ?? (opts.status === 429 || opts.status === 503);
-  }
-}
-
-/**
- * Pacing and retry. The defaults are deliberately slow, not a statement of Gemini's limit: the real
- * embedding limit is per Google Cloud project and tier, shown on the project's quota page (AI Studio
- * "Rate limit", or Google Cloud console > IAM & Admin > Quotas for the Generative Language API).
- * syncKnowledge.ts lets HELP_SYNC_MIN_INTERVAL_MS and HELP_SYNC_CONCURRENCY override them.
- */
-export interface SyncHelpOptions {
+export interface SyncHelpOptions extends PaceOptions {
   /** Embedding calls in flight at once. Default 1. */
   concurrency?: number;
-  /** Minimum gap between the starts of any two embedding calls, retries included. Default 1000 (at most 60 a minute). */
-  minIntervalMs?: number;
-  /** Total tries per article, the first included. Default 5. */
-  maxAttempts?: number;
-  /** First backoff; doubles each retry, with jitter. Default 2000. */
-  baseDelayMs?: number;
-  /** Longest single wait, also the cap on a Retry-After. Default 30000. */
-  maxDelayMs?: number;
-  /** Test hooks. */
-  sleep?: (ms: number) => Promise<void>;
-  now?: () => number;
-  random?: () => number;
 }
 
 export interface SyncHelpDeps {
@@ -102,6 +77,8 @@ export interface SyncHelpDeps {
   embed: (text: string) => Promise<number[]>;
   articles: readonly SyncableArticle[];
   options?: SyncHelpOptions;
+  /** A pacer shared with other embedding work. When set, options' pace fields are not used. */
+  pacer?: EmbedPacer;
 }
 
 export interface SyncHelpResult {
@@ -122,18 +99,10 @@ export interface SyncHelpResult {
   removeError?: string;
 }
 
-const realSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
 /** Upsert CentOS's changed help articles and remove deleted ones. Never touches other apps' rows. */
-export async function syncHelpArticlesWith({ db, embed, articles, options = {} }: SyncHelpDeps): Promise<SyncHelpResult> {
+export async function syncHelpArticlesWith({ db, embed, articles, options = {}, pacer }: SyncHelpDeps): Promise<SyncHelpResult> {
   const concurrency = Math.max(1, Math.floor(options.concurrency ?? 1));
-  const minIntervalMs = Math.max(0, options.minIntervalMs ?? 1000);
-  const maxAttempts = Math.max(1, Math.floor(options.maxAttempts ?? 5));
-  const baseDelayMs = Math.max(0, options.baseDelayMs ?? 2000);
-  const maxDelayMs = Math.max(0, options.maxDelayMs ?? 30_000);
-  const sleep = options.sleep ?? realSleep;
-  const now = options.now ?? Date.now;
-  const random = options.random ?? Math.random;
+  const paced = pacer ?? createEmbedPacer(options);
 
   // An article that names another app is not CentOS's to write (none do today). A repeated title
   // would overwrite the first copy under UNIQUE (title, app), so only the first is kept and reported.
@@ -160,34 +129,7 @@ export async function syncHelpArticlesWith({ db, embed, articles, options = {} }
   const todo = own.filter((a) => !ready.has(`${a.title}\u0000${a.role}\u0000${a.content}`));
 
   // 2 and 3. Embed with pacing and retry; upsert each success. A failure writes nothing.
-  // One gate for all workers: each call waits for the previous start plus minIntervalMs, measured
-  // after the wait, so a late timer can never let two calls start back to back.
-  let lastStart = -Infinity;
-  let gate: Promise<void> = Promise.resolve();
-  const pace = () => {
-    gate = gate.then(async () => {
-      const wait = lastStart + minIntervalMs - now();
-      if (wait > 0) await sleep(wait);
-      lastStart = now();
-    });
-    return gate;
-  };
-
-  const embedWithRetry = async (text: string): Promise<number[]> => {
-    for (let attempt = 1; ; attempt++) {
-      await pace();
-      try {
-        return await embed(text);
-      } catch (err) {
-        const retryable = err instanceof EmbedError && err.retryable;
-        if (!retryable || attempt >= maxAttempts) throw err;
-        const backoff = Math.min(maxDelayMs, baseDelayMs * 2 ** (attempt - 1));
-        const jittered = backoff / 2 + (backoff / 2) * random();
-        const asked = (err as EmbedError).retryAfterMs;
-        await sleep(asked !== undefined ? Math.min(maxDelayMs, Math.max(asked, jittered)) : jittered);
-      }
-    }
-  };
+  const embedWithRetry = (text: string) => paced(() => embed(text));
 
   let succeeded = 0;
   const failedTitles: { title: string; error: string }[] = [];

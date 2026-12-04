@@ -9,6 +9,7 @@ import {
   Trash2, Tag, StickyNote, X, ChevronLeft, RefreshCw, CheckCircle, Download,
 } from 'lucide-react';
 import { marked } from 'marked';
+import { knowledgeSyncMessage } from '@/lib/admin/knowledge-sync-message';
 
 /* ── Types ─────────────────────────────────────────────────────────────────── */
 
@@ -157,7 +158,7 @@ export default function AdminEducationPage() {
       const r = await fetch('/api/admin/knowledge/refresh', { method: 'POST' });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error ?? 'Sync failed');
-      setSyncResult(`Help: ${d.helpArticles?.succeeded ?? 0} updated, ${d.helpArticles?.skipped ?? 0} unchanged${d.helpArticles?.failed ? `, ${d.helpArticles.failed} failed (old versions kept)` : ''} · Courses: ${d.courses?.processed ?? 0} lessons`);
+      setSyncResult(knowledgeSyncMessage(d));
       setSyncStatus('done');
       setLastSynced(d.timestamp ?? new Date().toISOString());
     } catch (err) {
