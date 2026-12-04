@@ -6,8 +6,9 @@
 //   An article already stored with the same title, role and text is kept as
 //   it is, so only new and changed articles call Gemini. When Gemini answers
 //   429 (the free tier allows 100 embedding calls a minute), the call waits
-//   the delay Gemini gives and tries again. The last batch removes old
-//   versions and deleted articles. A run that stops part way loses nothing:
+//   the delay Gemini gives and tries again. A changed article replaces its row
+//   (upsert on the unique title and app). The last batch removes deleted
+//   articles and rows left without an embedding. A run that stops part way loses nothing:
 //   run it again and it carries on.
 // GET: how many of the current articles are in search, out of how many exist.
 // Admin-only. Uses Gemini gemini-embedding-001 (768-dim).
@@ -133,13 +134,19 @@ export async function POST(req: NextRequest) {
       if (!embedding.length) throw new Error('Gemini returned an empty embedding vector.');
 
       // pgvector expects the array formatted as a bracketed string e.g. "[0.1,0.2,...]"
-      const { error } = await db.from('help_articles').insert({
-        title: article.title,
-        content: article.content,
-        role: article.role,
-        app: article.app ?? APP,
-        embedding: `[${embedding.join(',')}]`,
-      });
+      // Upsert on (title, app), the table's unique key: a changed article
+      // replaces its old version in place. An insert would be refused for any
+      // article whose text changed but whose title did not.
+      const { error } = await db.from('help_articles').upsert(
+        {
+          title: article.title,
+          content: article.content,
+          role: article.role,
+          app: article.app ?? APP,
+          embedding: `[${embedding.join(',')}]`,
+        },
+        { onConflict: 'title,app' },
+      );
       if (error) throw new Error(error.message);
       results.push({ title: article.title, ok: true });
     } catch (e) {
