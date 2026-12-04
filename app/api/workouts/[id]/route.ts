@@ -6,6 +6,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createClient as createServiceClient } from '@supabase/supabase-js';
 import { checkOwned, checkReferences, invalidReferenceMessage, ownedIds } from '@/lib/auth/ownership';
 import { referencedExerciseIds, syncChildRows, templateExerciseColumns } from '@/lib/workouts/exercise-rows';
+import { prepareTemplateBlocks } from '@/lib/workouts/blocks-server';
 
 function getDb() {
   return createServiceClient(
@@ -35,7 +36,11 @@ export async function PATCH(
   // The category must be the caller's own or a global one; each exercise and
   // piece of equipment is kept only when the caller may reference it (their
   // own, or public), as in POST /api/workouts/logs.
-  const exerciseList: unknown[] = Array.isArray(body.exercises) ? body.exercises : [];
+  // Blocks (migration 238): sent with the exercises. Each row's block_key names
+  // a real block, a block sets its exercises' planned sets, and its rows sit together.
+  const prepared = await prepareTemplateBlocks(db, Array.isArray(body.exercises) ? body.blocks : undefined, Array.isArray(body.exercises) ? body.exercises : []);
+  if (!prepared.ok) return NextResponse.json({ error: prepared.error, code: prepared.code }, { status: prepared.status });
+  const exerciseList: unknown[] = prepared.exercises;
   const idsOf = (key: 'exercise_id' | 'equipment_id') =>
     exerciseList.map((ex) => (ex && typeof ex === 'object' ? (ex as Record<string, unknown>)[key] : null));
   const [categoryRefs, exerciseRefs, equipmentRefs] = await Promise.all([
@@ -54,6 +59,7 @@ export async function PATCH(
   for (const key of allowed) {
     if (key in body) updates[key] = body[key];
   }
+  if (prepared.blocks !== undefined) updates.blocks = prepared.blocks;
 
   if (Object.keys(updates).length > 0) {
     const { error } = await db
