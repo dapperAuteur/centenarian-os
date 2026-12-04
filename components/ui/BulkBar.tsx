@@ -46,7 +46,7 @@ export default function BulkBar({
             <p className="text-sm font-semibold text-gray-900 sm:mr-auto" aria-live="polite">
               {progress ?? `${selected} ${selected === 1 ? one : many} selected`}
             </p>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2 sm:flex-nowrap">
               <button
                 type="button"
                 onClick={allShown ? onClear : onSelectAllShown}
@@ -78,9 +78,9 @@ export default function BulkBar({
                 onClick={onDone}
                 disabled={busy}
                 aria-label="Stop selecting"
-                className={`${button} text-gray-700 hover:bg-gray-100`}
+                className={`${button} min-w-11 text-gray-700 hover:bg-gray-100`}
               >
-                <X className="w-4 h-4" aria-hidden="true" /> Done
+                <X className="w-4 h-4" aria-hidden="true" /> <span className="hidden sm:inline">Done</span>
               </button>
             </div>
           </div>
