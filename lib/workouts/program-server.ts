@@ -10,6 +10,7 @@ import { insertChildRows, templateExerciseColumns } from './exercise-rows';
 import { BLOCKS_NOT_READY, blocksReady } from './blocks-server';
 import { SOURCE_NOT_READY, prepareSource, sourceReady } from './source-server';
 import { LIBRARY_NOT_READY, libraryReady } from './library-server';
+import { ownershipOf, sharingReady, type ProgramOwnership } from './sharing-ready';
 import type { ImportExercise, ParsedImport } from './import-format';
 import { parseProgramInput } from './program-builder';
 import type { Outcome } from './session-server';
@@ -152,6 +153,8 @@ export async function importWorkouts(
   userId: string,
   file: ParsedImport,
   dryRun: boolean,
+  /** Whether the user owns or wrote the file's programs (plan 72 Q11). Saved once migration 242 is applied. */
+  options: { ownership?: ProgramOwnership; sourceNote?: string } = {},
 ): Promise<Outcome<ImportResult>> {
   if (file.programs.length > 0 && !(await programsReady(db))) return fail(409, PROGRAMS_NOT_READY, 'programs_not_ready');
   // Blocks need migration 238; a file without them imports either way.
@@ -180,6 +183,7 @@ export async function importWorkouts(
   if (dryRun) return { ok: true, value: summary };
 
   // Programs first, so their templates can point at them.
+  const ownership = options.ownership && file.programs.length > 0 && (await sharingReady(db)) ? { ownership: options.ownership } : {};
   const programIds: string[] = [];
   for (const program of file.programs) {
     const { data, error } = await db
@@ -188,8 +192,9 @@ export async function importWorkouts(
         user_id: userId,
         name: program.name,
         description: program.description,
-        source_note: program.source_note,
+        source_note: options.sourceNote ?? program.source_note,
         ...(program.source ?? {}),
+        ...ownership,
         ...(program.progression_percent != null ? { progression_percent: program.progression_percent } : {}),
       })
       .select('id')
@@ -276,6 +281,8 @@ export interface ProgramView {
   source_label: string | null;
   source_url: string | null;
   progression_percent: number;
+  /** "own" (may be sent to another account), "third_party", or null when not said (migration 242). */
+  ownership: ProgramOwnership | null;
   /** The calendar (migration 240): the first workout's date, and pauses. Null and 0 before. */
   started_on: string | null;
   paused_at: string | null;
@@ -354,6 +361,7 @@ function toView(p: Row, days: ProgramDayView[]): ProgramView {
     source_label: (p.source_label as string | null | undefined) ?? null,
     source_url: (p.source_url as string | null | undefined) ?? null,
     progression_percent: Number(p.progression_percent ?? 10),
+    ownership: ownershipOf(p.ownership) ?? null,
     started_on: (p.started_on as string | null | undefined) ?? earliestLog(days),
     paused_at: (p.paused_at as string | null | undefined) ?? null,
     paused_days: Number(p.paused_days ?? 0),
@@ -487,15 +495,21 @@ export async function saveProgram(db: SupabaseClient, userId: string, body: unkn
   const source = await prepareSource(db, body);
   if (!source.ok) return fail(source.status, source.error, source.code);
 
+  // Who it belongs to (migration 242): as sent, or "own" for a new program made here.
+  const isNew = programId === undefined;
+  const sentOwnership = body && typeof body === 'object' ? ownershipOf((body as Row).ownership) : undefined;
+  const ownership = sentOwnership ?? (isNew ? 'own' : undefined);
+  const ownershipColumn = ownership && (await sharingReady(db)) ? { ownership } : {};
+
   // The program itself.
   const fields = {
     name: input.name,
     description: input.description,
     progression_percent: input.progression_percent,
     ...source.columns,
+    ...ownershipColumn,
   };
   let id = programId;
-  const isNew = id === undefined;
   if (isNew) {
     const { data, error } = await db.from('workout_programs').insert({ user_id: userId, ...fields }).select('id').maybeSingle();
     if (error || !data) return fail(500, 'Could not save the program');

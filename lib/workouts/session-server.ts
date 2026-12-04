@@ -34,7 +34,7 @@ import {
 
 type Row = Record<string, unknown>;
 
-export type Outcome<T> = { ok: true; value: T } | { ok: false; status: 400 | 404 | 409 | 500; error: string; code?: string };
+export type Outcome<T> = { ok: true; value: T } | { ok: false; status: 400 | 403 | 404 | 409 | 500; error: string; code?: string };
 
 const fail = <T>(status: 400 | 404 | 409 | 500, error: string, code?: string): Outcome<T> => ({ ok: false, status, error, code });
 
