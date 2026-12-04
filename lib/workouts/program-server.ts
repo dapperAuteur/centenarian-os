@@ -271,6 +271,10 @@ export interface ProgramView {
   source_label: string | null;
   source_url: string | null;
   progression_percent: number;
+  /** The calendar (migration 240): the first workout's date, and pauses. Null and 0 before. */
+  started_on: string | null;
+  paused_at: string | null;
+  paused_days: number;
   days: ProgramDayView[];
   /** The first day in order that is not done. */
   next_day_id: string | null;
@@ -330,6 +334,12 @@ async function programDays(db: SupabaseClient, userId: string, programIds: strin
   return out;
 }
 
+/** Before migration 240 fills started_on: the date of the earliest logged day. */
+function earliestLog(days: ProgramDayView[]): string | null {
+  const dates = days.map((d) => d.log_date).filter((d): d is string => !!d).sort();
+  return dates[0] ?? null;
+}
+
 function toView(p: Row, days: ProgramDayView[]): ProgramView {
   return {
     id: p.id as string,
@@ -339,6 +349,9 @@ function toView(p: Row, days: ProgramDayView[]): ProgramView {
     source_label: (p.source_label as string | null | undefined) ?? null,
     source_url: (p.source_url as string | null | undefined) ?? null,
     progression_percent: Number(p.progression_percent ?? 10),
+    started_on: (p.started_on as string | null | undefined) ?? earliestLog(days),
+    paused_at: (p.paused_at as string | null | undefined) ?? null,
+    paused_days: Number(p.paused_days ?? 0),
     days,
     next_day_id: days.find((d) => d.status !== 'done')?.id ?? null,
     done: days.filter((d) => d.status === 'done').length,
@@ -574,11 +587,11 @@ export async function ownedProgramDay(
   db: SupabaseClient,
   userId: string,
   dayId: unknown,
-): Promise<{ id: string; template_id: string | null; label: string | null; program_name: string; week_number: number; day_number: number } | null | 'failed'> {
+): Promise<{ id: string; program_id: string; template_id: string | null; label: string | null; program_name: string; week_number: number; day_number: number } | null | 'failed'> {
   if (!isUuid(dayId)) return null;
   const { data, error } = await db
     .from('workout_program_days')
-    .select('id, template_id, label, week_number, day_number, workout_programs!inner(user_id, name)')
+    .select('id, program_id, template_id, label, week_number, day_number, workout_programs!inner(user_id, name)')
     .eq('id', dayId)
     .eq('workout_programs.user_id', userId)
     .maybeSingle();
@@ -588,6 +601,7 @@ export async function ownedProgramDay(
   const program = row.workout_programs as { name?: string } | null;
   return {
     id: row.id as string,
+    program_id: row.program_id as string,
     template_id: (row.template_id as string | null) ?? null,
     label: (row.label as string | null) ?? null,
     program_name: program?.name ?? '',

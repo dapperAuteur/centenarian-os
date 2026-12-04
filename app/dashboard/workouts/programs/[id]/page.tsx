@@ -15,6 +15,8 @@ import { useTrackPageView } from '@/lib/hooks/useTrackPageView';
 import ExportWorkoutButtons from '@/components/workouts/ExportWorkoutButtons';
 import WorkoutPreview from '@/components/workouts/WorkoutPreview';
 import SourceLink from '@/components/workouts/SourceLink';
+import ConsistencyCard from '@/components/workouts/ConsistencyCard';
+import { programSchedule, scheduleText } from '@/lib/workouts/consistency';
 
 type DayStatus = 'done' | 'in_progress' | 'not_started';
 
@@ -41,6 +43,10 @@ interface Program {
   source_label?: string | null;
   source_url?: string | null;
   progression_percent: number;
+  /** The calendar (migration 240). */
+  started_on?: string | null;
+  paused_at?: string | null;
+  paused_days?: number;
   days: ProgramDay[];
   next_day_id: string | null;
   done: number;
@@ -61,6 +67,7 @@ export default function ProgramPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [pausing, setPausing] = useState(false);
   // Days whose exercise list is open. Each loads when first opened.
   const [openDays, setOpenDays] = useState<Set<string>>(new Set());
   const toggleDay = (dayId: string) =>
@@ -111,6 +118,24 @@ export default function ProgramPage() {
     setStarting(null);
   };
 
+  const setPaused = async (paused: boolean) => {
+    setPausing(true);
+    setActionError(null);
+    try {
+      const res = await fetch(`/api/workouts/programs/${id}/pause`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paused, today: todayLocal() }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) setActionError(body.error ?? 'The program was not changed. Try again.');
+      else await load();
+    } catch {
+      setActionError('Pausing needs a connection. Check it and try again.');
+    }
+    setPausing(false);
+  };
+
   const remove = async () => {
     setDeleting(true);
     setActionError(null);
@@ -146,6 +171,17 @@ export default function ProgramPage() {
   const next = program.days.find((d) => d.id === program.next_day_id) ?? null;
   const weeks = [...new Set(program.days.map((d) => d.week_number))].sort((a, b) => a - b);
   const total = program.days.length;
+  const perWeek = Math.max(0, ...weeks.map((w) => program.days.filter((d) => d.week_number === w).length));
+  const schedule = programSchedule({
+    started_on: program.started_on ?? null,
+    paused_at: program.paused_at ?? null,
+    paused_days: program.paused_days ?? 0,
+    days_per_week: perWeek,
+    weeks: weeks.length,
+    total_days: total,
+    done: program.done,
+    today: todayLocal(),
+  });
 
   const action = (day: ProgramDay, prominent = false) => {
     const base = prominent
@@ -197,6 +233,20 @@ export default function ProgramPage() {
 
       <div className="h-2 rounded-full bg-gray-200 overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={program.done} aria-label={`${program.done} of ${total} days done`}>
         <div className="h-full bg-sky-600" style={{ width: `${total ? (program.done / total) * 100 : 0}%` }} />
+      </div>
+
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 -mt-3">
+        <p className="text-sm text-gray-800" role="status">{scheduleText(schedule)}</p>
+        {schedule.state !== 'complete' && schedule.state !== 'not_started' && (
+          <button
+            type="button"
+            onClick={() => setPaused(schedule.state !== 'paused')}
+            disabled={pausing}
+            className="min-h-11 self-start sm:self-auto px-3 rounded-lg border border-gray-300 text-sm font-medium text-gray-800 hover:bg-gray-50 disabled:opacity-60"
+          >
+            {pausing ? 'Saving...' : schedule.state === 'paused' ? 'Resume program' : 'Pause program'}
+          </button>
+        )}
       </div>
 
       {program.description && <p className="text-sm text-gray-700 whitespace-pre-line">{program.description}</p>}
@@ -305,6 +355,8 @@ export default function ProgramPage() {
           );
         })}
       </div>
+
+      <ConsistencyCard programId={program.id} />
 
       <p className="text-xs text-gray-600">
         Suggested weights follow this program&apos;s rule: about {program.progression_percent}% more once every working set

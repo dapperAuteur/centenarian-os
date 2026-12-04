@@ -16,6 +16,7 @@ import type { WeightUnit } from '@/lib/workouts/prescription';
 import WeeklyBars from '@/components/workouts/history/WeeklyBars';
 import ExerciseHistoryPanel from '@/components/workouts/history/ExerciseHistoryPanel';
 import WorkoutSessionsPanel from '@/components/workouts/history/WorkoutSessionsPanel';
+import ConsistencyCard from '@/components/workouts/ConsistencyCard';
 import PeriodFilter, { resolvePeriod, type PeriodChoice } from '@/components/workouts/history/PeriodFilter';
 import { formatDayYear } from '@/components/workouts/history/chart-theme';
 
@@ -125,6 +126,8 @@ export default function WorkoutProgressPage() {
           </p>
         </div>
       </div>
+
+      <ConsistencyCard />
 
       {/* One filter row for everything below it. */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-start">
