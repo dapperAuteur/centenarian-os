@@ -4,6 +4,7 @@
 
 import { createClient } from '@supabase/supabase-js';
 import { HELP_ARTICLES } from '@/lib/help/articles';
+import { syncHelpArticlesWith } from '@/lib/help/sync-help-articles';
 
 const EMBEDDING_MODEL = 'gemini-embedding-001';
 
@@ -43,36 +44,13 @@ export interface SyncResult {
   timestamp: string;
 }
 
-/** Re-embed all help articles into help_articles table. */
+/**
+ * Re-embed CentenarianOS's help articles into help_articles. help_articles is shared with
+ * Work.WitUS, so only rows with app = 'centenarian' are deleted and re-inserted
+ * (lib/help/sync-help-articles.ts; witus task 166).
+ */
 export async function syncHelpArticles(): Promise<{ succeeded: number; failed: number }> {
-  const db = getDb();
-
-  // Clear existing
-  await db.from('help_articles').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-
-  let succeeded = 0;
-  let failed = 0;
-
-  for (const article of HELP_ARTICLES) {
-    const text = `${article.title}\n\n${article.content}`;
-    try {
-      const embedding = await getEmbedding(text);
-      if (!embedding.length) throw new Error('Empty embedding');
-
-      const { error } = await db.from('help_articles').insert({
-        title: article.title,
-        content: article.content,
-        role: article.role,
-        embedding: `[${embedding.join(',')}]`,
-      });
-      if (error) throw new Error(error.message);
-      succeeded++;
-    } catch {
-      failed++;
-    }
-  }
-
-  return { succeeded, failed };
+  return syncHelpArticlesWith({ db: getDb(), embed: getEmbedding, articles: HELP_ARTICLES });
 }
 
 /** Regenerate embeddings for all published CYOA courses. */
