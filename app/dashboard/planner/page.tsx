@@ -21,6 +21,7 @@ import type { ExpectedPayment } from '@/lib/types';
 import ScheduleTemplateModal, { ScheduleTemplateFormData } from '@/components/planner/ScheduleTemplateModal';
 import WorkDayModal, { ConfirmDayData, DayOffData } from '@/components/planner/WorkDayModal';
 import PayPeriodCard from '@/components/planner/PayPeriodCard';
+import ConsistencyCard from '@/components/workouts/ConsistencyCard';
 import PaycheckReconcileModal, { ReconcileSaveData } from '@/components/planner/PaycheckReconcileModal';
 import { getScheduleIndicators } from '@/components/planner/ScheduleCalendarOverlay';
 import type { ScheduleTemplate, ScheduleException, SchedulePayPeriod, ScheduleTemplateFinance } from '@/lib/types';
@@ -888,6 +889,9 @@ export default function PlannerPage() {
           </div>
         </div>
       </div>
+
+      {/* How often you train this week against your goal (plan 76). */}
+      <ConsistencyCard compact className="mb-6" />
 
       {/* Outstanding Invoices + Expected Payments Widgets (Work.WitUS) */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">

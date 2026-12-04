@@ -15,6 +15,7 @@ import ActivityLinkModal from '@/components/ui/ActivityLinkModal';
 import WorkoutTemplateForm from '@/components/workouts/WorkoutTemplateForm';
 import ExportWorkoutButtons from '@/components/workouts/ExportWorkoutButtons';
 import WorkoutPreview from '@/components/workouts/WorkoutPreview';
+import ConsistencyCard from '@/components/workouts/ConsistencyCard';
 import WorkoutLogForm from '@/components/workouts/WorkoutLogForm';
 import SuggestWorkoutEditModal from '@/components/workouts/SuggestWorkoutEditModal';
 import { useTrackPageView } from '@/lib/hooks/useTrackPageView';
@@ -384,6 +385,8 @@ export default function WorkoutsPage() {
           </button>
         </div>
       )}
+
+      <ConsistencyCard />
 
       {/* Tabs */}
       <div role="tablist" className="flex border-b border-gray-200">

@@ -392,6 +392,28 @@ export default function WorkoutSessionPage() {
 
   return (
     <div className="max-w-2xl mx-auto px-4 pt-6 pb-48 space-y-4">
+      {/* How far through the workout, kept in view below the top bar while you scroll (plan 76). */}
+      {!finished && setsPlanned > 0 && (
+        <div className="sticky top-16 z-40 -mx-4 px-4 py-2 bg-white/95 backdrop-blur border-b border-gray-200">
+          <div className="flex items-center justify-between text-xs font-medium text-gray-800">
+            <span>{setsDone} of {setsPlanned} sets</span>
+            <span>
+              {setsPlanned - setsDone > 0 ? `${setsPlanned - setsDone} to go` : 'Every planned set done'}
+              {elapsed != null ? ` · ${elapsed} min` : ''}
+            </span>
+          </div>
+          <div
+            className="mt-1 h-1.5 rounded-full bg-gray-200 overflow-hidden"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={setsPlanned}
+            aria-valuenow={Math.min(setsDone, setsPlanned)}
+            aria-label={`${setsDone} of ${setsPlanned} sets done`}
+          >
+            <div className="h-full bg-sky-600 transition-all" style={{ width: `${Math.min(100, (setsDone / setsPlanned) * 100)}%` }} />
+          </div>
+        </div>
+      )}
       <header className="space-y-3">
         <div className="flex items-start gap-2">
           <Link href={finished ? `/dashboard/workouts/${id}` : '/dashboard/workouts'} aria-label={finished ? 'Back to this workout' : 'Back to workouts'} className="min-h-11 min-w-11 flex items-center justify-center rounded-lg hover:bg-gray-100">
@@ -402,7 +424,7 @@ export default function WorkoutSessionPage() {
             <p className="text-sm text-gray-600">
               {longDate(log.date)}
               {finished ? ', finished' : elapsed != null ? `, ${elapsed} min so far` : ''}
-              {setsPlanned > 0 ? `, ${setsDone} of ${setsPlanned} sets done` : ''}
+              {finished && setsPlanned > 0 ? `, ${setsDone} of ${setsPlanned} sets done` : ''}
             </p>
           </div>
         </div>
