@@ -4,7 +4,7 @@
 
 import { createClient } from '@supabase/supabase-js';
 import { HELP_ARTICLES } from '@/lib/help/articles';
-import { retryDelayMs } from '@/lib/help/ingest-plan';
+import { retryDelayMs, shortGeminiError } from '@/lib/help/ingest-plan';
 import { EmbedError, syncHelpArticlesWith, type HelpArticlesDb, type SyncHelpResult } from '@/lib/help/sync-help-articles';
 
 const EMBEDDING_MODEL = 'gemini-embedding-001';
@@ -47,7 +47,7 @@ async function getEmbedding(text: string): Promise<number[]> {
   if (!response.ok) {
     const body = await response.text();
     const daily = response.status === 429 && /per ?day|PerDay/i.test(body);
-    throw new EmbedError(`Gemini embedding error ${response.status}: ${body.slice(0, 300)}`, {
+    throw new EmbedError(shortGeminiError(response.status, body), {
       status: response.status,
       retryAfterMs: retryAfterHeaderMs(response.headers.get('retry-after')) ?? retryDelayMs(body) ?? undefined,
       ...(daily ? { retryable: false } : {}),
@@ -78,9 +78,14 @@ export interface SyncResult {
  * article whose embedding fails keeps its old row (lib/help/sync-help-articles.ts; witus task 166).
  * Pace: HELP_SYNC_MIN_INTERVAL_MS (gap between call starts) and HELP_SYNC_CONCURRENCY, both
  * optional; set them from the Gemini project's quota page, not from a guess.
+ * `batch` limits the run to a slice of the articles: the admin help ingest route
+ * (app/api/admin/help/ingest/route.ts) uses it, so both paths share this one code path.
  */
-export async function syncHelpArticles(): Promise<SyncHelpResult> {
+export async function syncHelpArticles(
+  { batch }: { batch?: { offset: number; limit: number } } = {},
+): Promise<SyncHelpResult> {
   const result = await syncHelpArticlesWith({
+    batch,
     // Cast: supabase-js's select-string generics are too deep for tsc to match against the narrow
     // interface (TS2589). The calls used are select/eq/is, upsert(onConflict), delete/eq/in.
     db: getDb() as unknown as HelpArticlesDb,
@@ -98,6 +103,7 @@ export async function syncHelpArticles(): Promise<SyncHelpResult> {
     skipped: result.skipped,
     removed: result.removed,
     total: result.total,
+    ...(batch ? { done: result.done, nextOffset: result.nextOffset } : {}),
     failedTitles: result.failedTitles,
     duplicateTitles: result.duplicateTitles,
     removeError: result.removeError,
