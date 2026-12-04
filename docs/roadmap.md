@@ -13,6 +13,7 @@ updated: 2026-12-04
 - Workout progress for any period (all time, chosen dates, by week or month) and by workout, comparing every session of one template
 - Blocks in workout templates (superset, circuit, intervals, EMOM, AMRAP) run round by round, with block timers that beep and an AMRAP score (plan 75)
 - Multi-week workout programs: built from your templates in the program builder, or imported from a .json file or a .csv or .xlsx spreadsheet; Up next and progress per program; export of templates and programs (plans 72, 75)
+- Workout library that groups itself (format, body area, equipment, type, source, length) with search, filters, Group by, favorites and collections that export as one file; Learn more links to a workout's course with click counts on the admin dashboard; a progress bar on the workout screen, program schedule with Pause and Resume, and a consistency card with a weekly goal (plan 76, migrations 239 to 241)
 - Bodyweight exercises with added load, an editable workout length, and a help search rebuild button on the admin dashboard
 - Finance from statement CSV and PDF import, transfer tracking, budgets from history and vendor bills
 - One-way Google Calendar sync
@@ -25,12 +26,10 @@ updated: 2026-12-04
 - Media to Stream.WitUS (plan 49, Stage 1): export in 500-row parts for Stream's import limit, no likes or shares on media, export link on the Data Hub (branch feat/media-retire-to-stream); then a production export and import hand check (witus task 146)
 - RideWitUS endpoints and events (plan 70, wave 1): tracked contract at docs/integrations/ridewitus-contract.md with shared signing test vectors; the calendar activity feed now goes through the outbox (retried when RideWitUS is down) and RideWitUS Sync now can re-send calendar events
 - Workouts, first real use (task 95): a check of migrations 236 to 238, the help search rebuild, importing your program and the course workouts, and fixing what that first run finds
-- Workouts feedback from the first run (task 96, plan 76): a preview of a workout's exercises, last time and today's target before Start; links between Workouts and Exercises; Import another file; help search rebuild that survives Gemini's free-tier limit
-- Plan 76, built and waiting for merge (task 97, migrations 239 to 241): Learn more links to a workout's course or source with counted clicks on the admin dashboard; a progress bar on the workout screen, a program schedule with Pause and Resume, and a consistency card (this week and month against your usual, a weekly goal); a workout library that groups itself (format, body area, equipment, type, source, length), with search, filters, Group by, favorites, and collections that export as one file
+- Workouts feedback from the first run (task 96): a preview of a workout's exercises, last time and today's target before Start; links between Workouts and Exercises; Import another file; help search rebuild that survives Gemini's free-tier limit
 
 ## Next
 - Sharing workout logs with a trainer (plan 72, Phase 4), after task 91
-- The Speedway cockpit circuit's Learn more link, once the Speedway course has a public page
 - Confirm the Work.WitUS database separation and update the database section of this repo's docs
 - Refreshed Phase 3 plan for the Work.WitUS table move (plan 55)
 
@@ -43,6 +42,7 @@ updated: 2026-12-04
 - Receivers for signed events from Invest.WitUS and the fitness assessment app
 - Self-assessments sent from Fit T. Cent Assessments (camera results, as signed events), each pointing to a corrective template; waits on that app recording results (plan 75, BAM's choice over a typed checklist)
 - Read a printed program (PDF or photo) into the workout import preview with AI (plan 75)
+- Driver fitness added to the Learn.WitUS Speedway course (the cockpit circuit from the CentOS Speedway course, S1E7 "The Driver's Body"), then the cockpit workout's Learn more linked to it; the course work is on Learn.WitUS's roadmap
 - A Today dashboard: today's plan and activities in one place (workouts, meals, expenses, calendar events, work and contracts, reading, media), with a button for this week and this month; work and contracts come from Work.WitUS and media from Stream.WitUS as events, not their tables
 
 ## Blocked on
