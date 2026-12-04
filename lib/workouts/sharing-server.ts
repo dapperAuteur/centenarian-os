@@ -261,6 +261,8 @@ export interface TrainerNoteView {
 }
 
 export interface ClientOverview {
+  /** The share, so the member can stop seeing this client's training. */
+  share_id: string;
   client: Person;
   role: ShareRole;
   visible_from: string | null;
@@ -301,7 +303,7 @@ async function notesFor(db: SupabaseClient, filter: { owner_id: string; trainer_
 export async function loadClientOverview(db: SupabaseClient, memberId: string, ownerId: string): Promise<Outcome<ClientOverview>> {
   const access = await accessTo(db, memberId, ownerId, 'read');
   if (!access.ok) return access;
-  const { role, visible_from } = access.value;
+  const { role, visible_from, share_id } = access.value;
   let logFilter = db
     .from('workout_logs')
     .select('id, name, date, finished_at, duration_min, program_day_id')
@@ -317,6 +319,7 @@ export async function loadClientOverview(db: SupabaseClient, memberId: string, o
   return {
     ok: true,
     value: {
+      share_id,
       client: names.get(ownerId) ?? { id: ownerId, name: 'A CentenarianOS member', email: null },
       role,
       visible_from,
