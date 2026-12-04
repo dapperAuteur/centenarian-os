@@ -5,7 +5,7 @@
 // ADMIN_EMAIL session — the dashboard's "Reset demo data" button has no way to hold the secret.
 // Middleware does not cover /api/*, so these checks are the only gate.
 
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse, after } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { cookies } from 'next/headers';
@@ -13,6 +13,9 @@ import { clearUserData, seedTutorial, seedVisitor } from '@/lib/demo/seed';
 import { syncAllKnowledge } from '@/lib/admin/syncKnowledge';
 
 type SeedType = 'tutorial' | 'visitor';
+
+// Covers the knowledge sync that runs in after(): paced Gemini calls can take minutes.
+export const maxDuration = 300;
 
 function db() {
   return createClient(
@@ -76,8 +79,12 @@ async function runReset() {
     await resetUser(supabase, visitorUserId, 'visitor');
     resetList.push('visitor');
 
-    // Fire-and-forget: sync help articles + course embeddings + timestamp
-    syncAllKnowledge().catch((e) => console.error('[cron] syncAllKnowledge failed:', e));
+    // After the response: sync help articles + course embeddings + timestamp. after() keeps the
+    // function alive until it finishes (a bare promise could be cut off once the response is sent).
+    // The help sync logs its own succeeded/failed/skipped counts and failed titles.
+    after(() => syncAllKnowledge()
+      .then((r) => console.log('[cron] syncAllKnowledge done:', { helpArticles: r.helpArticles.succeeded, courses: r.courses }))
+      .catch((e) => console.error('[cron] syncAllKnowledge failed:', e)));
 
     return NextResponse.json({ ok: true, reset: resetList, at: new Date().toISOString() });
   } catch (err: unknown) {

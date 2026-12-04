@@ -6,6 +6,10 @@ import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 import { syncAllKnowledge } from '@/lib/admin/syncKnowledge';
 
+// The help sync paces its Gemini calls and retries 429s, so a run with many changed articles takes
+// minutes. Same ceiling as the help ingest route (app/api/admin/help/ingest/route.ts).
+export const maxDuration = 300;
+
 async function getAdminUser() {
   const cookieStore = await cookies();
   const supabase = createServerClient(
