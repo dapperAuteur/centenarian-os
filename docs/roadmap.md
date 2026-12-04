@@ -26,10 +26,11 @@ updated: 2026-12-04
 - RideWitUS endpoints and events (plan 70, wave 1): tracked contract at docs/integrations/ridewitus-contract.md with shared signing test vectors; the calendar activity feed now goes through the outbox (retried when RideWitUS is down) and RideWitUS Sync now can re-send calendar events
 - Workouts, first real use (task 95): a check of migrations 236 to 238, the help search rebuild, importing your program and the course workouts, and fixing what that first run finds
 - Workouts feedback from the first run (task 96, plan 76): a preview of a workout's exercises, last time and today's target before Start; links between Workouts and Exercises; Import another file; help search rebuild that survives Gemini's free-tier limit
+- Plan 76, built and waiting for merge (task 97, migrations 239 to 241): Learn more links to a workout's course or source with counted clicks on the admin dashboard; a progress bar on the workout screen, a program schedule with Pause and Resume, and a consistency card (this week and month against your usual, a weekly goal); a workout library that groups itself (format, body area, equipment, type, source, length), with search, filters, Group by, favorites, and collections that export as one file
 
 ## Next
 - Sharing workout logs with a trainer (plan 72, Phase 4), after task 91
-- Workout library grouping (smart groups by format, equipment, body area and source, plus tags), progress and consistency stats, and course links on workouts (plan 76, awaiting decisions)
+- The Speedway cockpit circuit's Learn more link, once the Speedway course has a public page
 - Confirm the Work.WitUS database separation and update the database section of this repo's docs
 - Refreshed Phase 3 plan for the Work.WitUS table move (plan 55)
 
@@ -42,6 +43,7 @@ updated: 2026-12-04
 - Receivers for signed events from Invest.WitUS and the fitness assessment app
 - Self-assessments sent from Fit T. Cent Assessments (camera results, as signed events), each pointing to a corrective template; waits on that app recording results (plan 75, BAM's choice over a typed checklist)
 - Read a printed program (PDF or photo) into the workout import preview with AI (plan 75)
+- A Today dashboard: today's plan and activities in one place (workouts, meals, expenses, calendar events, work and contracts, reading, media), with a button for this week and this month; work and contracts come from Work.WitUS and media from Stream.WitUS as events, not their tables
 
 ## Blocked on
 - Stage 2 kickoff decisions and database provisioning (task 51)
