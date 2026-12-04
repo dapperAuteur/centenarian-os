@@ -9,7 +9,7 @@ import Link from 'next/link';
 import {
   Plus, Play, Trash2, Edit3, Clock, Dumbbell, Copy,
   ChevronDown, ChevronUp, Upload, Download, Link2, Activity, MessageSquarePlus, Pencil,
-  ListChecks, LineChart, BookOpen, Star,
+  ListChecks, LineChart, BookOpen, Star, CheckSquare,
 } from 'lucide-react';
 import ActivityLinkModal from '@/components/ui/ActivityLinkModal';
 import WorkoutTemplateForm from '@/components/workouts/WorkoutTemplateForm';
@@ -29,6 +29,11 @@ import {
   type GroupBy, type LibraryItem, type LibrarySort,
 } from '@/lib/workouts/library-view';
 import type { LibraryInfo } from '@/lib/workouts/library-server';
+import BulkBar from '@/components/ui/BulkBar';
+import BulkConfirmDialog from '@/components/ui/BulkConfirmDialog';
+import { ProgramBulkEditModal, WorkoutBulkEditModal, type WorkoutBulkChange } from '@/components/workouts/BulkEditWorkouts';
+import { useBulkSelection } from '@/lib/hooks/useBulkSelection';
+import { changeTags, countOf, fetchOrThrow, type BulkResult } from '@/lib/bulk/run-bulk';
 
 /** Workouts read per page on the History tab. */
 const HISTORY_PAGE = 50;
@@ -158,6 +163,11 @@ export default function WorkoutsPage() {
   const [sort, setSortState] = useState<LibrarySort>('most_used');
   const [openSections, setOpenSections] = useState<Set<string>>(() => new Set());
   const [favoriteError, setFavoriteError] = useState<string | null>(null);
+  // Bulk edit and delete: templates or programs, one kind at a time.
+  const bulk = useBulkSelection();
+  const [bulkKind, setBulkKind] = useState<'templates' | 'programs'>('templates');
+  const [bulkEditOpen, setBulkEditOpen] = useState(false);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
   const [logs, setLogs] = useState<WorkoutLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<'templates' | 'history'>('templates');
@@ -301,6 +311,76 @@ export default function WorkoutsPage() {
     }
   };
 
+  // ── Bulk edit and delete ──────────────────────────────────────────────────────
+  // Each item goes through its own route, as a one-at-a-time edit or delete does.
+  const startSelecting = (kind: 'templates' | 'programs') => {
+    setBulkKind(kind);
+    setExpandedId(null);
+    bulk.stop();
+    bulk.start();
+  };
+  const bulkNameOf = (id: string) =>
+    (bulkKind === 'programs' ? programs.find((p) => p.id === id)?.name : allTemplates.find((t) => t.id === id)?.name) ?? 'One of them';
+  const bulkSummary = (verb: string, one: string, many: string) => <R,>(r: BulkResult<R>) => {
+    if (r.failed.length === 0) return { text: `${verb} ${countOf(r.done.length, one, many)}.`, error: false };
+    const listed = r.failed.slice(0, 5).map((f) => `${bulkNameOf(f.id)} (${f.error})`).join('; ');
+    const more = r.failed.length > 5 ? `; and ${r.failed.length - 5} more` : '';
+    return {
+      text: `${verb} ${countOf(r.done.length, one, many)}. Not done: ${listed}${more}. Those are still selected, so you can try again.`,
+      error: true,
+    };
+  };
+  const handleBulkDelete = async () => {
+    setBulkDeleteOpen(false);
+    const programsKind = bulkKind === 'programs';
+    await bulk.run(
+      [...bulk.selected],
+      'Deleting',
+      (id) => fetchOrThrow(programsKind ? `/api/workouts/programs/${id}` : `/api/workouts/${id}`, { method: 'DELETE' }),
+      bulkSummary('Deleted', programsKind ? 'program' : 'workout', programsKind ? 'programs' : 'workouts'),
+    );
+    load();
+  };
+  const handleBulkEditTemplates = async (change: WorkoutBulkChange) => {
+    setBulkEditOpen(false);
+    await bulk.run(
+      [...bulk.selected],
+      'Saving',
+      (id) => {
+        const t = allTemplates.find((x) => x.id === id);
+        const body: Record<string, unknown> = {};
+        if (change.collection) body.collection = 'set' in change.collection ? change.collection.set : null;
+        if (change.addTags.length > 0 || change.removeTags.length > 0) body.tags = changeTags(t?.tags ?? [], change.addTags, change.removeTags);
+        if (change.visibility) body.visibility = change.visibility;
+        if (change.favorite !== undefined) body.is_favorite = change.favorite;
+        return fetchOrThrow(`/api/workouts/${id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+      },
+      bulkSummary('Saved', 'workout', 'workouts'),
+    );
+    load();
+  };
+  const handleBulkPause = async (paused: boolean) => {
+    setBulkEditOpen(false);
+    await bulk.run(
+      [...bulk.selected],
+      paused ? 'Pausing' : 'Resuming',
+      (id) => fetchOrThrow(`/api/workouts/programs/${id}/pause`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paused }),
+      }),
+      bulkSummary(paused ? 'Paused' : 'Resumed', 'program', 'programs'),
+    );
+    load();
+  };
+  const selectingTemplates = bulk.selecting && bulkKind === 'templates';
+  const selectingPrograms = bulk.selecting && bulkKind === 'programs';
+  const selectButton = 'min-h-11 inline-flex items-center gap-1.5 px-3 text-sm font-medium text-sky-700 hover:text-sky-800';
+
   // Plain fetch: a favorite mark queued offline would flip back on the next load.
   const handleToggleFavorite = async (t: Template) => {
     const next = !t.is_favorite;
@@ -389,6 +469,23 @@ export default function WorkoutsPage() {
 
   /** One template's card. A template listed in two groups gets its own expand key in each. */
   const renderTemplate = (t: LibraryTemplate, expandKey: string) => {
+    if (selectingTemplates) {
+      const checked = bulk.selected.has(t.id);
+      return (
+        <label className={`flex items-center gap-3 min-h-11 p-4 rounded-2xl border cursor-pointer transition ${checked ? 'border-sky-500 bg-sky-50' : 'border-gray-200 bg-white hover:bg-gray-50'}`}>
+          <input type="checkbox" checked={checked} onChange={() => bulk.toggle(t.id)} className="w-5 h-5 shrink-0 accent-sky-600" />
+          <span className="min-w-0">
+            <span className="block text-sm font-semibold text-gray-900 truncate">{t.name}</span>
+            <span className="block text-xs text-gray-600">
+              {t.workout_template_exercises.length} exercises
+              {t.collection ? ` · ${t.collection}` : ''}
+              {t.tags && t.tags.length > 0 ? ` · ${t.tags.map((tag) => `#${tag}`).join(' ')}` : ''}
+              {t.visibility === 'public' ? ' · Public' : ''}
+            </span>
+          </span>
+        </label>
+      );
+    }
     const isExpanded = expandedId === expandKey;
     return (
               <div key={t.id} className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
@@ -633,6 +730,11 @@ export default function WorkoutsPage() {
             <div className="flex items-center justify-between gap-2">
               <h2 id="programs-heading" className="text-sm font-semibold text-gray-900">Programs</h2>
               <div className="flex flex-wrap justify-end">
+                {programs.length > 0 && !selectingPrograms && (
+                  <button type="button" onClick={() => startSelecting('programs')} className={selectButton} aria-label="Select programs to edit or delete together">
+                    <CheckSquare className="w-4 h-4" aria-hidden="true" /> Select
+                  </button>
+                )}
                 <Link
                   href="/dashboard/workouts/programs/new"
                   className="min-h-11 inline-flex items-center gap-1.5 px-3 text-sm font-medium text-sky-700 hover:text-sky-800"
@@ -655,6 +757,18 @@ export default function WorkoutsPage() {
             ) : (
               programs.map((p) => {
                 const next = p.days.find((d) => d.id === p.next_day_id);
+                if (selectingPrograms) {
+                  const checked = bulk.selected.has(p.id);
+                  return (
+                    <label key={p.id} className={`flex items-center gap-3 min-h-11 p-4 rounded-2xl border cursor-pointer transition ${checked ? 'border-sky-500 bg-sky-50' : 'border-gray-200 bg-white hover:bg-gray-50'}`}>
+                      <input type="checkbox" checked={checked} onChange={() => bulk.toggle(p.id)} className="w-5 h-5 shrink-0 accent-sky-600" />
+                      <span className="min-w-0">
+                        <span className="block text-sm font-semibold text-gray-900 truncate">{p.name}</span>
+                        <span className="block text-xs text-gray-600">{p.done} of {p.days.length} days done</span>
+                      </span>
+                    </label>
+                  );
+                }
                 return (
                   <Link
                     key={p.id}
@@ -675,7 +789,14 @@ export default function WorkoutsPage() {
             )}
           </section>
 
-          <h2 className="text-sm font-semibold text-gray-900 pt-2">Templates</h2>
+          <div className="flex items-center justify-between gap-2 pt-2">
+            <h2 className="text-sm font-semibold text-gray-900">Templates</h2>
+            {templates.length > 0 && !selectingTemplates && (
+              <button type="button" onClick={() => startSelecting('templates')} className={selectButton} aria-label="Select workouts to edit or delete together">
+                <CheckSquare className="w-4 h-4" aria-hidden="true" /> Select
+              </button>
+            )}
+          </div>
 
           {templates.length === 0 && (
             <div className="text-center py-12">
@@ -720,7 +841,8 @@ export default function WorkoutsPage() {
             const headingId = `section-${sectionKey.replace(/[^a-z0-9]+/gi, '-')}`;
             return (
               <section key={sectionKey} aria-labelledby={headingId} className="space-y-2">
-                <h3 id={headingId}>
+                <div className="flex items-stretch gap-2">
+                <h3 id={headingId} className="flex-1 min-w-0">
                   <button
                     type="button"
                     onClick={() => setOpenSections((prev) => {
@@ -738,6 +860,21 @@ export default function WorkoutsPage() {
                     {open ? <ChevronUp className="w-4 h-4 text-gray-600" aria-hidden="true" /> : <ChevronDown className="w-4 h-4 text-gray-600" aria-hidden="true" />}
                   </button>
                 </h3>
+                {selectingTemplates && (() => {
+                  const ids = section.items.map((t) => t.id);
+                  const all = ids.every((id) => bulk.selected.has(id));
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => (all ? bulk.unselectMany(ids) : bulk.selectMany(ids))}
+                      aria-label={`${all ? 'Unselect' : 'Select'} all ${ids.length} in ${section.name}`}
+                      className="shrink-0 min-h-11 px-3 rounded-2xl border border-gray-300 bg-white text-sm font-medium text-sky-700 hover:bg-gray-50"
+                    >
+                      {all ? 'Unselect' : `Select ${ids.length}`}
+                    </button>
+                  );
+                })()}
+                </div>
                 {open && (
                   <div className="space-y-3 sm:pl-3 sm:border-l-2 sm:border-gray-200">
                     {groupBy === 'collection' && section.name !== NOT_GROUPED.collection && (
@@ -749,6 +886,50 @@ export default function WorkoutsPage() {
               </section>
             );
           })}
+
+          {bulk.selecting && (
+            <BulkBar
+              one={selectingPrograms ? 'program' : 'workout'}
+              many={selectingPrograms ? 'programs' : 'workouts'}
+              selected={bulk.selected.size}
+              shown={selectingPrograms ? programs.length : visible.length}
+              onSelectAllShown={() => bulk.selectMany(selectingPrograms ? programs.map((p) => p.id) : visible.map((t) => t.id))}
+              onClear={bulk.clear}
+              onDone={bulk.stop}
+              onEdit={() => setBulkEditOpen(true)}
+              onDelete={() => setBulkDeleteOpen(true)}
+              progress={bulk.progress}
+              message={bulk.message?.text}
+              messageIsError={bulk.message?.error}
+            />
+          )}
+          <WorkoutBulkEditModal
+            isOpen={bulkEditOpen && selectingTemplates}
+            count={bulk.selected.size}
+            libraryReady={!!library?.ready}
+            collections={library?.collections ?? []}
+            onCancel={() => setBulkEditOpen(false)}
+            onApply={handleBulkEditTemplates}
+          />
+          <ProgramBulkEditModal
+            isOpen={bulkEditOpen && selectingPrograms}
+            count={bulk.selected.size}
+            onCancel={() => setBulkEditOpen(false)}
+            onApply={handleBulkPause}
+          />
+          <BulkConfirmDialog
+            isOpen={bulkDeleteOpen}
+            title={`Delete ${countOf(bulk.selected.size, selectingPrograms ? 'program' : 'workout', selectingPrograms ? 'programs' : 'workouts')}?`}
+            confirmLabel="Delete"
+            onCancel={() => setBulkDeleteOpen(false)}
+            onConfirm={handleBulkDelete}
+          >
+            {selectingPrograms ? (
+              <p>Each program&apos;s schedule and the workouts in it are deleted. Workouts you logged from them stay in your history.</p>
+            ) : (
+              <p>The selected workout templates are deleted. Workouts you logged from them stay in your history. This cannot be undone.</p>
+            )}
+          </BulkConfirmDialog>
         </div>
       )}
 

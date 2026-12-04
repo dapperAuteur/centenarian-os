@@ -1,7 +1,12 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
-import { Plus, Pencil, Trash2, RotateCcw, Archive, Settings2 } from 'lucide-react';
+import { Plus, Pencil, Trash2, RotateCcw, Archive, Settings2, CheckSquare } from 'lucide-react';
+import BulkBar from '@/components/ui/BulkBar';
+import BulkConfirmDialog from '@/components/ui/BulkConfirmDialog';
+import BulkFieldEditModal from '@/components/ui/BulkFieldEditModal';
+import { useBulkSelection } from '@/lib/hooks/useBulkSelection';
+import { countOf, fetchOrThrow, type BulkResult } from '@/lib/bulk/run-bulk';
 import { offlineFetch } from '@/lib/offline/offline-fetch';
 import Modal from '@/components/ui/Modal';
 import EquipmentForm, { type EquipmentFormData } from '@/components/equipment/EquipmentForm';
@@ -90,6 +95,51 @@ export default function EquipmentManagePage() {
     load();
   };
 
+  // ── Bulk edit and delete ──────────────────────────────────────────────────────
+  // Each item goes through its own route: one with activity links or recorded
+  // values is retired (kept, marked Retired) instead of deleted.
+  const bulk = useBulkSelection();
+  const [bulkEditOpen, setBulkEditOpen] = useState(false);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const nameOf = (id: string) => items.find((i) => i.id === id)?.name ?? 'One of them';
+  const failures = <R,>(r: BulkResult<R>) => {
+    if (r.failed.length === 0) return '';
+    const listed = r.failed.slice(0, 5).map((f) => `${nameOf(f.id)} (${f.error})`).join('; ');
+    return ` Not done: ${listed}${r.failed.length > 5 ? `; and ${r.failed.length - 5} more` : ''}. Those are still selected, so you can try again.`;
+  };
+  const handleBulkDelete = async () => {
+    setBulkDeleteOpen(false);
+    await bulk.run(
+      [...bulk.selected],
+      'Deleting',
+      (id) => fetchOrThrow(`/api/equipment/${id}`, { method: 'DELETE' }),
+      (r) => {
+        const retired = r.done.filter((d) => d.value.soft_deleted === true).length;
+        const parts = [`Deleted ${countOf(r.done.length - retired, 'item', 'items')}.`];
+        if (retired > 0) parts.push(`${countOf(retired, 'item has', 'items have')} links or recorded values, so ${retired === 1 ? 'it was' : 'they were'} retired instead.`);
+        return { text: parts.join(' ') + failures(r), error: r.failed.length > 0 };
+      },
+    );
+    load();
+  };
+  const handleBulkEdit = async (changes: Record<string, string>) => {
+    setBulkEditOpen(false);
+    const body: Record<string, unknown> = {};
+    if (changes.category_id) body.category_id = changes.category_id === 'none' ? null : changes.category_id;
+    if (changes.status) body.is_active = changes.status === 'active';
+    await bulk.run(
+      [...bulk.selected],
+      'Saving',
+      (id) => fetchOrThrow(`/api/equipment/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+      (r) => ({ text: `Saved ${countOf(r.done.length, 'item', 'items')}.${failures(r)}`, error: r.failed.length > 0 }),
+    );
+    load();
+  };
+
   const handleAddCategory = async () => {
     if (!newCatName.trim()) return;
     const res = await offlineFetch('/api/equipment/categories', {
@@ -166,6 +216,18 @@ export default function EquipmentManagePage() {
         />
         Show retired items
       </label>
+      {!loading && items.length > 0 && !bulk.selecting && (
+        <div className="flex justify-end -mt-4">
+          <button
+            type="button"
+            onClick={bulk.start}
+            aria-label="Select equipment to edit or delete together"
+            className="min-h-11 inline-flex items-center gap-1.5 px-3 text-sm font-medium text-fuchsia-700 hover:text-fuchsia-800"
+          >
+            <CheckSquare className="w-4 h-4" aria-hidden="true" /> Select
+          </button>
+        </div>
+      )}
 
       {/* Items list */}
       {loading ? (
@@ -176,6 +238,23 @@ export default function EquipmentManagePage() {
         <div className="space-y-2">
           {items.map((item) => {
             const catName = item.equipment_categories?.name;
+            if (bulk.selecting) {
+              const checked = bulk.selected.has(item.id);
+              return (
+                <label
+                  key={item.id}
+                  className={`flex items-center gap-3 min-h-11 p-4 rounded-xl border cursor-pointer transition ${checked ? 'border-sky-500 bg-sky-50' : 'border-gray-200 bg-white hover:bg-gray-50'}`}
+                >
+                  <input type="checkbox" checked={checked} onChange={() => bulk.toggle(item.id)} className="w-5 h-5 shrink-0 accent-sky-600" />
+                  <span className="min-w-0">
+                    <span className="block text-sm font-semibold text-gray-900 truncate">{item.name}</span>
+                    <span className="block text-xs text-gray-600">
+                      {[catName, item.brand, !item.is_active ? 'Retired' : null].filter(Boolean).join(' · ')}
+                    </span>
+                  </span>
+                </label>
+              );
+            }
             return (
               <div
                 key={item.id}
@@ -231,6 +310,43 @@ export default function EquipmentManagePage() {
           })}
         </div>
       )}
+
+      {bulk.selecting && (
+        <BulkBar
+          one="item"
+          many="items"
+          selected={bulk.selected.size}
+          shown={items.length}
+          onSelectAllShown={() => bulk.selectMany(items.map((i) => i.id))}
+          onClear={bulk.clear}
+          onDone={bulk.stop}
+          onEdit={() => setBulkEditOpen(true)}
+          onDelete={() => setBulkDeleteOpen(true)}
+          progress={bulk.progress}
+          message={bulk.message?.text}
+          messageIsError={bulk.message?.error}
+        />
+      )}
+      <BulkFieldEditModal
+        isOpen={bulkEditOpen}
+        title={`Edit ${countOf(bulk.selected.size, 'item', 'items')}`}
+        fields={[
+          { key: 'category_id', label: 'Category', options: [...categories.map((c) => ({ value: c.id, label: c.name })), { value: 'none', label: 'No category' }] },
+          { key: 'status', label: 'In use or retired', options: [{ value: 'active', label: 'In use' }, { value: 'retired', label: 'Retired' }] },
+        ]}
+        onCancel={() => setBulkEditOpen(false)}
+        onApply={handleBulkEdit}
+      />
+      <BulkConfirmDialog
+        isOpen={bulkDeleteOpen}
+        title={`Delete ${countOf(bulk.selected.size, 'item', 'items')}?`}
+        confirmLabel="Delete"
+        onCancel={() => setBulkDeleteOpen(false)}
+        onConfirm={handleBulkDelete}
+      >
+        <p>Items with no activity links or recorded values are deleted, with their photos.</p>
+        <p>An item that has them is retired instead: marked Retired and kept, so its history stays.</p>
+      </BulkConfirmDialog>
 
       {/* Add Modal */}
       <Modal isOpen={showAddModal} onClose={() => setShowAddModal(false)} title="Add Equipment" size="lg">
