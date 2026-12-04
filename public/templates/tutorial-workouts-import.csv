@@ -17,7 +17,7 @@ The Workouts module lives at `/dashboard/workouts` and is built around two core 
 
 From your dashboard, click **Workouts** in the left sidebar. The hub page has two tabs:
 
-**Templates tab** — shows all your workout templates as cards. Each card displays the template name and exercise count, with two buttons: **Start**, to log the workout set by set while you train, and **Log**, to record it afterward with one line per exercise. Press **Exercises** on a card to see the workout before you start it: each exercise with its plan, what you did last time, and today's suggested weight and reps. The same card holds Edit, Duplicate, and Delete. Public templates show like/copy/done counts.
+**Templates tab** — shows all your workout templates as cards. Each card displays the template name and exercise count, with two buttons: **Start**, to log the workout set by set while you train, and **Log**, to record it afterward with one line per exercise. A template can name where it comes from (a course, a book, a coach's program) with a link: fill in **Where it comes from** in the template form, and the workout shows it with **Learn more**. Press **Exercises** on a card to see the workout before you start it: each exercise with its plan, what you did last time, and today's suggested weight and reps. The same card holds Edit, Duplicate, and Delete. Public templates show like/copy/done counts.
 
 **History tab** — shows your workout history. Each log card shows the date, workout name, exercises, overall feeling (1-5 scale), and purpose tags. Click any log to see full details. A workout you started set by set and have not finished shows **In progress**, with a **Resume** button.
 
