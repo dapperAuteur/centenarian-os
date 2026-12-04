@@ -28,6 +28,9 @@ test("today's target: first time from the plan, then from last time", () => {
   assert.deepEqual([up.weight, up.reps], [110, 8]);
   assert.match(up.line, /weight goes up/);
 
+  assert.equal(todayTarget({ is_bodyweight: true, reps_min: 15 }, 'lb').line, 'First time logging this. Aim for 15 reps.');
+  assert.match(todayTarget({ is_bodyweight: true, reps_min: 10, target_weight_lbs: 20 }, 'lb').line, /adds 20 lb for 10 reps/);
+
   const timed = todayTarget({ is_timed: true, reps_min: 30 }, 'lb');
   assert.deepEqual(timed, { weight: null, reps: 30, line: '' });
 });

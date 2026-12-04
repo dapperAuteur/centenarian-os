@@ -12,6 +12,7 @@ import { formatRange, formatRest, suggestionText } from './format.ts';
 
 export interface TodayInput {
   is_timed?: boolean | null;
+  is_bodyweight?: boolean | null;
   reps_min?: number | null;
   reps_max?: number | null;
   /** The plan's starting weight, in pounds (the template's weight). */
@@ -41,11 +42,18 @@ export function todayTarget(exercise: TodayInput, unit: WeightUnit, progressionP
     exercise.target_weight_lbs != null ? roundToStep(convertWeight(exercise.target_weight_lbs, 'lb', unit), 0.5) : null;
   const weight = suggestion?.basis === 'first_time' ? planWeight : suggestion?.weight ?? null;
   const reps = suggestion?.reps ?? (exercise.is_timed ? exercise.reps_min ?? null : null);
-  const line = suggestion
-    ? suggestion.basis === 'first_time' && planWeight != null && suggestion.reps != null
-      ? `First time logging this. The plan starts at ${planWeight} ${unit} × ${suggestion.reps} reps.`
-      : suggestionText(suggestion, unit, exercise.reps_max ?? exercise.reps_min)
-    : '';
+  let line = '';
+  if (suggestion) {
+    if (suggestion.basis === 'first_time' && planWeight != null && suggestion.reps != null) {
+      line = exercise.is_bodyweight
+        ? `First time logging this. The plan adds ${planWeight} ${unit} for ${suggestion.reps} reps.`
+        : `First time logging this. The plan starts at ${planWeight} ${unit} × ${suggestion.reps} reps.`;
+    } else if (suggestion.basis === 'first_time' && exercise.is_bodyweight) {
+      line = suggestion.reps != null ? `First time logging this. Aim for ${suggestion.reps} reps.` : '';
+    } else {
+      line = suggestionText(suggestion, unit, exercise.reps_max ?? exercise.reps_min);
+    }
+  }
   return { weight, reps, line };
 }
 
