@@ -58,11 +58,21 @@ export function cleanSource(body: unknown): SourceResult {
   };
 }
 
-/** The app's own link for a click: counted, then sent on to the source. */
+/**
+ * The app's count URL for a click. The link itself points at the source, so it
+ * opens without signing in (a private window, a copied link); a tap in the app
+ * sends this URL a beacon (POST) to count it. GET still counts and redirects,
+ * for links saved before.
+ */
 export function trackedSourceHref(target: { templateId?: string | null; programId?: string | null }, placement: SourcePlacement): string {
   const params = new URLSearchParams();
   if (target.templateId) params.set('template', target.templateId);
   else if (target.programId) params.set('program', target.programId);
   params.set('from', placement);
   return `/api/workouts/out?${params.toString()}`;
+}
+
+/** The source link's own address when it is https, else null (never a script or relative link). */
+export function safeSourceUrl(url: string | null | undefined): string | null {
+  return typeof url === 'string' && /^https:\/\/[^\s]+$/i.test(url.trim()) ? url.trim() : null;
 }

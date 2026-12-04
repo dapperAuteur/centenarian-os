@@ -4,6 +4,8 @@
 // How the source links on workouts are used (migration 239): for each link,
 // such as the NASM CES page or a course, the templates that carry it, workouts
 // started from them, and clicks on Learn more, in the last 30 days and in all.
+// A click is counted when it is tapped in the app; a link copied or opened from
+// a right-click menu opens the source but is not counted.
 
 import { useEffect, useState } from 'react';
 
@@ -45,7 +47,8 @@ export default function WorkoutLinksCard() {
       <h2 id="workout-links-heading" className="text-sm font-semibold text-white mb-1">Course links on workouts</h2>
       <p className="text-xs text-gray-400 mb-3">
         Each workout source link, such as the NASM CES page or a course: the workouts that carry it, how many times they were
-        started, and clicks on Learn more.
+        started, and clicks on Learn more. A tap in the app is counted; a link someone copies or opens from a right-click
+        menu still opens the page but is not counted.
       </p>
       {state.status === 'loading' && <p role="status" className="text-sm text-gray-300">Loading...</p>}
       {state.status === 'error' && <p role="alert" className="text-sm text-red-300">The counts could not be loaded. Reload the page.</p>}
