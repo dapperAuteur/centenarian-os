@@ -1,7 +1,7 @@
 'use client';
 
-// A line on the Workouts page when a trainer sent a program, left a note, or
-// changed a program the user has not seen yet (plan 77). Shows nothing
+// A line on the Workouts page when someone sent a copy to accept (plan 78), or
+// a trainer left a note or changed a program the user has not seen yet (plan 77). Shows nothing
 // otherwise, and nothing before migration 242.
 
 import { useEffect, useState } from 'react';
@@ -26,7 +26,7 @@ export default function TrainerInboxBanner() {
   const notes = inbox.notes.filter((n) => !n.seen_at).length;
   const changes = inbox.changes.filter((c) => !c.seen_at).length;
   const parts = [
-    programs > 0 ? plural(programs, 'program to accept', 'programs to accept') : '',
+    programs > 0 ? plural(programs, 'copy to accept', 'copies to accept') : '',
     notes > 0 ? plural(notes, 'new note', 'new notes') : '',
     changes > 0 ? plural(changes, 'change to a program', 'changes to programs') : '',
   ].filter(Boolean);
@@ -38,7 +38,7 @@ export default function TrainerInboxBanner() {
     >
       <Inbox className="w-4 h-4 shrink-0" aria-hidden="true" />
       <span>
-        <span className="font-semibold">From your trainer:</span> {parts.join(', ')}. <span className="underline">Open</span>
+        <span className="font-semibold">Sent to you:</span> {parts.join(', ')}. <span className="underline">Open</span>
       </span>
     </Link>
   );

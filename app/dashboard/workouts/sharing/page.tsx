@@ -2,17 +2,20 @@
 
 // app/dashboard/workouts/sharing/page.tsx
 // Share your training (plan 77): who can see your workouts and programs, as a
-// Viewer or a Trainer, and what your trainers sent you, noted, and changed.
+// Viewer or a Trainer; what was sent to you (plan 78) and what your trainers
+// noted and changed; and the copies you sent, with Take back.
 // Metrics, food and sleep are never shared here.
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Check, Inbox, UserPlus, X } from 'lucide-react';
+import { ArrowLeft, Inbox, Send, UserPlus } from 'lucide-react';
 import { todayLocal } from '@/lib/dates/local';
 import { useTrackPageView } from '@/lib/hooks/useTrackPageView';
 import BulkConfirmDialog from '@/components/ui/BulkConfirmDialog';
 import { ROLE_HINTS, ROLE_LABELS, formatDay, type ShareRole } from '@/components/workouts/sharing/labels';
+import ReceivedOffers from '@/components/workouts/sharing/ReceivedOffers';
 import type { ShareView, TrainerInbox } from '@/lib/workouts/sharing-server';
+import type { SentView } from '@/lib/workouts/send-copy-server';
 
 const LABEL = 'block text-xs font-medium text-gray-700 mb-1';
 const INPUT = 'w-full min-h-11 px-3 border border-gray-300 rounded-lg text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-sky-500';
@@ -38,12 +41,12 @@ export default function WorkoutSharingPage() {
   const [addError, setAddError] = useState('');
   const [message, setMessage] = useState('');
   const [removing, setRemoving] = useState<ShareView | null>(null);
-  const [busyOffer, setBusyOffer] = useState<string | null>(null);
-  const [inboxError, setInboxError] = useState('');
+  const [sent, setSent] = useState<SentView[]>([]);
+  const [sentReady, setSentReady] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const [s, i] = await Promise.all([fetch('/api/workouts/sharing'), fetch('/api/workouts/inbox')]);
+      const [s, i, o] = await Promise.all([fetch('/api/workouts/sharing'), fetch('/api/workouts/inbox'), fetch('/api/workouts/send')]);
       if (!s.ok) {
         setLoadError(await errorOf(s, 'This page could not be loaded.'));
         return;
@@ -52,6 +55,11 @@ export default function WorkoutSharingPage() {
       setReady(sd.ready !== false);
       setShares(sd.shares ?? []);
       if (i.ok) setInbox(await i.json());
+      if (o.ok) {
+        const od = await o.json();
+        setSentReady(od.ready !== false);
+        setSent(od.sent ?? []);
+      }
     } catch {
       setLoadError('This page could not be loaded. Check your connection and try again.');
     } finally {
@@ -115,22 +123,11 @@ export default function WorkoutSharingPage() {
     await load();
   };
 
-  const decide = async (offerId: string, action: 'accept' | 'decline') => {
-    setBusyOffer(offerId);
-    setInboxError('');
-    try {
-      const res = await fetch(`/api/workouts/inbox/offers/${offerId}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action }),
-      });
-      if (!res.ok) setInboxError(await errorOf(res, 'That did not work. Try again.'));
-      await load();
-    } catch {
-      setInboxError('That did not work. Check your connection and try again.');
-    } finally {
-      setBusyOffer(null);
-    }
+  const takeBack = async (item: SentView) => {
+    setMessage('');
+    const res = await fetch(`/api/workouts/send/${item.id}`, { method: 'DELETE' }).catch(() => null);
+    setMessage(res?.ok ? `Took back ${item.name}.` : res ? await errorOf(res, 'It was not taken back.') : 'It was not taken back. Check your connection.');
+    await load();
   };
 
   const markSeen = async () => {
@@ -172,7 +169,7 @@ export default function WorkoutSharingPage() {
         <section aria-labelledby="from-trainers-heading" id="from-trainers" className={CARD}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 id="from-trainers-heading" className="text-base font-semibold text-gray-900 flex items-center gap-2">
-              <Inbox className="w-4 h-4 text-fuchsia-700" aria-hidden="true" /> From your trainers
+              <Inbox className="w-4 h-4 text-fuchsia-700" aria-hidden="true" /> Sent to you
             </h2>
             {unseenNotes + unseenChanges > 0 && (
               <button type="button" onClick={markSeen} className="min-h-11 px-3 rounded-lg text-sm font-medium text-sky-700 hover:bg-sky-50">
@@ -180,44 +177,11 @@ export default function WorkoutSharingPage() {
               </button>
             )}
           </div>
-          {inboxError && <p role="alert" className="text-sm text-red-700">{inboxError}</p>}
           {inbox && inbox.offers.length === 0 && inbox.notes.length === 0 && inbox.changes.length === 0 && (
-            <p className="text-sm text-gray-600">Nothing yet. Programs, notes and changes from a Trainer show up here.</p>
+            <p className="text-sm text-gray-600">Nothing yet. Workouts and programs people send you, and notes and changes from a Trainer, show up here.</p>
           )}
 
-          {pending.length > 0 && (
-            <div className="space-y-2">
-              <h3 className="text-sm font-semibold text-gray-900">Programs sent to you</h3>
-              <ul className="space-y-2">
-                {pending.map((o) => (
-                  <li key={o.id} className="border border-sky-200 bg-sky-50 rounded-xl p-3 space-y-2">
-                    <p className="text-sm text-gray-900">
-                      <span className="font-semibold">{o.from.name}</span> sent you <span className="font-semibold">{o.program_name}</span> on {formatDay(o.created_at)}.
-                    </p>
-                    <p className="text-xs text-gray-700">Accepting adds your own copy to your programs. You can change or delete it any time.</p>
-                    <div className="flex flex-col sm:flex-row gap-2">
-                      <button
-                        type="button"
-                        onClick={() => decide(o.id, 'accept')}
-                        disabled={busyOffer === o.id}
-                        className="min-h-11 px-4 inline-flex items-center justify-center gap-1.5 rounded-lg bg-sky-600 text-white text-sm font-semibold hover:bg-sky-700 disabled:opacity-50"
-                      >
-                        <Check className="w-4 h-4" aria-hidden="true" /> {busyOffer === o.id ? 'Working...' : 'Accept'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => decide(o.id, 'decline')}
-                        disabled={busyOffer === o.id}
-                        className="min-h-11 px-4 inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white text-sm font-medium text-gray-800 hover:bg-gray-50 disabled:opacity-50"
-                      >
-                        <X className="w-4 h-4" aria-hidden="true" /> Decline
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
+          <ReceivedOffers offers={pending} onChanged={load} />
 
           {inbox && inbox.notes.length > 0 && (
             <div className="space-y-2">
@@ -241,7 +205,7 @@ export default function WorkoutSharingPage() {
           {inbox && (inbox.changes.length > 0 || decided.length > 0) && (
             <details className="rounded-xl bg-gray-50 px-3">
               <summary className="min-h-11 flex items-center cursor-pointer text-sm font-semibold text-gray-900">
-                What your trainers changed {unseenChanges > 0 ? `(${unseenChanges} new)` : ''}
+                Earlier: what your trainers changed and what you accepted {unseenChanges > 0 ? `(${unseenChanges} new)` : ''}
               </summary>
               <ul className="space-y-2 pb-3">
                 {inbox.changes.map((c) => (
@@ -341,6 +305,38 @@ export default function WorkoutSharingPage() {
               <UserPlus className="w-4 h-4" aria-hidden="true" /> {adding ? 'Adding...' : 'Add'}
             </button>
           </form>
+        </section>
+      )}
+
+      {sentReady && sent.length > 0 && (
+        <section aria-labelledby="share-sent" className={CARD}>
+          <h2 id="share-sent" className="text-base font-semibold text-gray-900 flex items-center gap-2">
+            <Send className="w-4 h-4 text-sky-700" aria-hidden="true" /> What you sent
+          </h2>
+          <p className="text-sm text-gray-600">Copies you sent with Send a copy. Take one back until it is accepted or declined.</p>
+          <ul className="divide-y divide-gray-100">
+            {sent.map((item) => (
+              <li key={item.id} className="py-3 flex flex-col sm:flex-row sm:items-center gap-2">
+                <div className="sm:mr-auto min-w-0">
+                  <p className="text-sm font-semibold text-gray-900 truncate">{item.name}</p>
+                  <p className="text-xs text-gray-600">
+                    To {item.to}, {formatDay(item.created_at)} ·{' '}
+                    {item.status === 'accepted' ? 'Accepted' : item.status === 'declined' ? 'Declined' : item.has_account ? 'Waiting for them to accept' : 'Waiting for them to sign up'}
+                    {item.emailed ? ' · Emailed' : ''}
+                  </p>
+                </div>
+                {item.status === 'pending' && (
+                  <button
+                    type="button"
+                    onClick={() => takeBack(item)}
+                    className="min-h-11 px-3 rounded-lg border border-gray-300 text-sm font-medium text-gray-800 hover:bg-gray-50"
+                  >
+                    Take back
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 

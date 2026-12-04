@@ -17,6 +17,7 @@ import ExportWorkoutButtons from '@/components/workouts/ExportWorkoutButtons';
 import WorkoutPreview from '@/components/workouts/WorkoutPreview';
 import ConsistencyCard from '@/components/workouts/ConsistencyCard';
 import TrainerInboxBanner from '@/components/workouts/sharing/TrainerInboxBanner';
+import SendCopyButton from '@/components/workouts/sharing/SendCopyButton';
 import WorkoutLogForm from '@/components/workouts/WorkoutLogForm';
 import SuggestWorkoutEditModal from '@/components/workouts/SuggestWorkoutEditModal';
 import { useTrackPageView } from '@/lib/hooks/useTrackPageView';
@@ -604,6 +605,7 @@ export default function WorkoutsPage() {
                       </button>
                     </div>
                     <ExportWorkoutButtons templateId={t.id} what={t.name} className="mt-3" />
+                    <SendCopyButton kind="workout" id={t.id} what={t.name} className="mt-2" />
                   </div>
                 )}
               </div>
@@ -888,7 +890,10 @@ export default function WorkoutsPage() {
                 {open && (
                   <div className="space-y-3 sm:pl-3 sm:border-l-2 sm:border-gray-200">
                     {groupBy === 'collection' && section.name !== NOT_GROUPED.collection && (
-                      <ExportWorkoutButtons collection={section.name} what={`the ${section.name} collection`} />
+                      <div className="flex flex-col gap-2">
+                        <ExportWorkoutButtons collection={section.name} what={`the ${section.name} collection`} />
+                        <SendCopyButton kind="collection" collection={section.name} what={`the ${section.name} collection`} className="self-start" />
+                      </div>
                     )}
                     {section.items.map((t) => <div key={t.id}>{renderTemplate(t, `${sectionKey}:${t.id}`)}</div>)}
                   </div>

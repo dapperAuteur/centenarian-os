@@ -1,17 +1,20 @@
 'use client';
 
 // app/dashboard/shared-training/page.tsx
-// Shared with you (plan 77): everyone who shares their workouts with you, as
-// their Viewer or Trainer, with their last workout, this week and last week,
-// and their current program. A free account can open this page (plan 72 Q5).
+// Shared with you (plan 77): workouts and programs people sent you to accept
+// (plan 78; their notice email links here), and everyone who shares their
+// workouts with you, as their Viewer or Trainer, with their last workout, this
+// week and last week, and their current program. A free account can open this
+// page (plan 72 Q5).
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ChevronRight, Users } from 'lucide-react';
 import { todayLocal } from '@/lib/dates/local';
 import { useTrackPageView } from '@/lib/hooks/useTrackPageView';
 import { ROLE_LABELS, formatDay } from '@/components/workouts/sharing/labels';
-import type { ClientSummary } from '@/lib/workouts/sharing-server';
+import ReceivedOffers from '@/components/workouts/sharing/ReceivedOffers';
+import type { ClientSummary, OfferView } from '@/lib/workouts/sharing-server';
 
 export default function SharedTrainingPage() {
   useTrackPageView('workouts', '/dashboard/shared-training');
@@ -19,8 +22,19 @@ export default function SharedTrainingPage() {
   const [ready, setReady] = useState(true);
   const [error, setError] = useState('');
   const [clients, setClients] = useState<ClientSummary[]>([]);
+  const [offers, setOffers] = useState<OfferView[]>([]);
+  // Keep the section after the last one is answered, so its message stays.
+  const [hadOffers, setHadOffers] = useState(false);
+
+  const loadOffers = useCallback(async () => {
+    const data = await fetch('/api/workouts/inbox').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const pending = ((data?.offers ?? []) as OfferView[]).filter((o) => o.status === 'pending');
+    setOffers(pending);
+    if (pending.length > 0) setHadOffers(true);
+  }, []);
 
   useEffect(() => {
+    void loadOffers();
     (async () => {
       try {
         const res = await fetch(`/api/workouts/clients?today=${todayLocal()}`);
@@ -37,7 +51,7 @@ export default function SharedTrainingPage() {
         setLoading(false);
       }
     })();
-  }, []);
+  }, [loadOffers]);
 
   return (
     <div className="max-w-3xl mx-auto px-4 pt-8 pb-24 space-y-6">
@@ -45,10 +59,18 @@ export default function SharedTrainingPage() {
         <p className="text-xs font-medium text-fuchsia-700">Training</p>
         <h1 className="text-2xl font-bold text-gray-900 leading-tight">Shared with you</h1>
         <p className="text-sm text-gray-600 mt-1">
-          People who share their workouts and programs with you. As a Trainer you can leave notes, send programs and change
+          Workouts and programs sent to you, and people who share their training with you. As a Trainer you can leave notes, send programs and change
           their programs; they see every change.
         </p>
       </div>
+
+      {hadOffers && (
+        <section aria-labelledby="sent-to-you" className="bg-white border border-gray-200 rounded-2xl p-4 sm:p-6 space-y-3">
+          <h2 id="sent-to-you" className="text-base font-semibold text-gray-900">Sent to you</h2>
+          <ReceivedOffers offers={offers} onChanged={loadOffers} />
+          <p className="text-xs text-gray-600">What you accept goes in Workouts. Logging workouts needs a CentenarianOS plan.</p>
+        </section>
+      )}
 
       {loading && <p role="status" className="text-center text-gray-600 py-8">Loading...</p>}
       {error && <p role="alert" className="text-sm text-red-800 bg-red-50 border border-red-200 rounded-xl px-3 py-2">{error}</p>}
