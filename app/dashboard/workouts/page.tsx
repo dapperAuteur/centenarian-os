@@ -9,13 +9,14 @@ import Link from 'next/link';
 import {
   Plus, Play, Trash2, Edit3, Clock, Dumbbell, Copy,
   ChevronDown, ChevronUp, Upload, Download, Link2, Activity, MessageSquarePlus, Pencil,
-  ListChecks, LineChart, BookOpen, Star, CheckSquare,
+  ListChecks, LineChart, BookOpen, Star, CheckSquare, UsersRound,
 } from 'lucide-react';
 import ActivityLinkModal from '@/components/ui/ActivityLinkModal';
 import WorkoutTemplateForm from '@/components/workouts/WorkoutTemplateForm';
 import ExportWorkoutButtons from '@/components/workouts/ExportWorkoutButtons';
 import WorkoutPreview from '@/components/workouts/WorkoutPreview';
 import ConsistencyCard from '@/components/workouts/ConsistencyCard';
+import TrainerInboxBanner from '@/components/workouts/sharing/TrainerInboxBanner';
 import WorkoutLogForm from '@/components/workouts/WorkoutLogForm';
 import SuggestWorkoutEditModal from '@/components/workouts/SuggestWorkoutEditModal';
 import { useTrackPageView } from '@/lib/hooks/useTrackPageView';
@@ -655,6 +656,13 @@ export default function WorkoutsPage() {
             Progress
           </Link>
           <Link
+            href="/dashboard/workouts/sharing"
+            className="min-h-11 flex items-center gap-1.5 px-3 py-2 bg-sky-50 text-sky-700 rounded-xl text-sm font-medium hover:bg-sky-100 transition"
+          >
+            <UsersRound className="w-4 h-4" aria-hidden="true" />
+            Share training
+          </Link>
+          <Link
             href="/dashboard/data/import/workouts"
             className="min-h-11 flex items-center gap-1.5 px-3 py-2 bg-fuchsia-50 text-fuchsia-700 rounded-xl text-sm font-medium hover:bg-fuchsia-100 transition"
           >
@@ -684,6 +692,8 @@ export default function WorkoutsPage() {
           </button>
         </div>
       )}
+
+      <TrainerInboxBanner />
 
       <ConsistencyCard />
 

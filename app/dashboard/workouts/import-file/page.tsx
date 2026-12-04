@@ -36,13 +36,15 @@ export default function WorkoutImportFilePage() {
   const [phase, setPhase] = useState<Phase>({ step: 'choose' });
   const [fileName, setFileName] = useState('');
   const [content, setContent] = useState<unknown>(null);
+  // Plan 72 Q11: only a program the user owns or wrote may be sent to another account.
+  const [ownsPrograms, setOwnsPrograms] = useState(false);
 
   async function send(file: unknown, dryRun: boolean): Promise<{ ok: true; summary: ImportSummary } | { ok: false; message: string; problems: string[] }> {
     try {
       const res = await fetch('/api/workouts/import', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ file, dry_run: dryRun }),
+        body: JSON.stringify({ file, dry_run: dryRun, owns_programs: ownsPrograms }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -95,6 +97,7 @@ export default function WorkoutImportFilePage() {
     }
     setContent(parsed);
     setPhase({ step: 'checking' });
+    setOwnsPrograms(false);
     const result = await send(parsed, true);
     setPhase(result.ok ? { step: 'preview', summary: result.summary } : { step: 'problems', message: result.message, problems: result.problems });
   }
@@ -239,6 +242,24 @@ export default function WorkoutImportFilePage() {
             )}
           </div>
 
+          {phase.step === 'preview' && summary.programs.length > 0 && (
+            <div className="rounded-lg bg-gray-50 px-3 py-2 space-y-1">
+              <label htmlFor="import-owns" className="min-h-11 flex items-center gap-3 text-sm font-medium text-gray-900 cursor-pointer">
+                <input
+                  id="import-owns"
+                  type="checkbox"
+                  checked={ownsPrograms}
+                  onChange={(e) => setOwnsPrograms(e.target.checked)}
+                  className="w-5 h-5 rounded border-gray-300 text-sky-600 focus:ring-sky-500"
+                />
+                I own this program or wrote it
+              </label>
+              <p className="text-xs text-gray-600">
+                Leave this off for a program you bought or copied. Only a program you own or wrote can be sent to a client;
+                each person imports their own copy of anyone else&apos;s.
+              </p>
+            </div>
+          )}
           {phase.step === 'preview' && (
             <button
               type="button"

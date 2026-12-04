@@ -30,6 +30,8 @@ const FREE_ROUTE_PREFIXES = [
   '/dashboard/feedback',
   '/dashboard/teaching',
   '/dashboard/settings',
+  // Workouts shared with you (plan 77): a Viewer or Trainer needs no plan of their own (plan 72 Q5).
+  '/dashboard/shared-training',
   // Upgrade funnel must be reachable by every authenticated tier —
   // Starter users are redirected here when they hit a forbidden route,
   // so it cannot be gated by `allowedModules`. Free users never get

@@ -6,6 +6,10 @@
 // edits to the original leave the program as it is; the program's own copies
 // are edited from here. Used for a new program and to edit any program,
 // imported ones included.
+//
+// Trainer mode (`client`, plan 77): a Trainer edits a client's program with the
+// client's own templates. The change is saved as the client's and recorded for
+// them. A trainer edits the schedule here, not the exercises inside a workout.
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
@@ -46,13 +50,20 @@ interface ProgramDay {
 interface Props {
   /** Editing this program; a new one when absent. */
   programId?: string;
+  /** Trainer mode: the client whose program this is. Needs programId. */
+  client?: { ownerId: string; name: string };
 }
 
 const LABEL = 'block text-xs font-medium text-gray-700 mb-1';
 const INPUT = 'w-full min-h-11 px-3 border border-gray-300 rounded-lg text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-sky-500';
 
-export default function ProgramBuilder({ programId }: Props) {
+export default function ProgramBuilder({ programId, client }: Props) {
   const router = useRouter();
+  const clientBase = client ? `/api/workouts/clients/${client.ownerId}` : null;
+  const programUrl = clientBase ? `${clientBase}/programs/${programId}` : programId ? `/api/workouts/programs/${programId}` : '/api/workouts/programs';
+  const doneHref = (id: string) => (client ? `/dashboard/shared-training/${client.ownerId}` : `/dashboard/workouts/programs/${id}`);
+  // Plan 72 Q11: a program made here is the user's own; an imported one says so on import.
+  const [owns, setOwns] = useState(true);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [name, setName] = useState('');
@@ -69,7 +80,7 @@ export default function ProgramBuilder({ programId }: Props) {
   const [openWeek, setOpenWeek] = useState(1);
 
   const loadTemplates = async () => {
-    const res = await offlineFetch('/api/workouts');
+    const res = await offlineFetch(clientBase ? `${clientBase}/templates` : '/api/workouts');
     if (res.ok) setTemplates(((await res.json()) ?? []) as TemplateOption[]);
   };
 
@@ -78,7 +89,7 @@ export default function ProgramBuilder({ programId }: Props) {
       try {
         await loadTemplates();
         if (programId) {
-          const res = await offlineFetch(`/api/workouts/programs/${programId}`);
+          const res = await offlineFetch(programUrl);
           if (!res.ok) {
             const data = await res.json().catch(() => null);
             setLoadError(typeof data?.error === 'string' ? data.error : 'This program could not be loaded.');
@@ -88,6 +99,7 @@ export default function ProgramBuilder({ programId }: Props) {
           setName(program.name ?? '');
           setDescription(program.description ?? '');
           setPercent(String(program.progression_percent ?? 10));
+          setOwns(program.ownership === 'own');
           const g = gridFromDays((program.days ?? []) as ProgramDay[]);
           setGrid(g);
           setWeeksText(String(g.weeks));
@@ -99,7 +111,8 @@ export default function ProgramBuilder({ programId }: Props) {
         setLoading(false);
       }
     })();
-  }, [programId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [programId, client?.ownerId]);
 
   const own = useMemo(() => templates.filter((t) => programId && t.program_id === programId), [templates, programId]);
   const library = useMemo(() => templates.filter((t) => !t.program_id), [templates]);
@@ -124,17 +137,24 @@ export default function ProgramBuilder({ programId }: Props) {
     setSaving(true);
     setSaveErrors([]);
     try {
-      const res = await offlineFetch(programId ? `/api/workouts/programs/${programId}` : '/api/workouts/programs', {
+      const res = await offlineFetch(programUrl, {
         method: programId ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, description, progression_percent: percent, days }),
+        body: JSON.stringify({
+          name,
+          description,
+          progression_percent: percent,
+          days,
+          // A trainer never changes whether the client's program is the client's own.
+          ...(client ? {} : { ownership: owns ? 'own' : 'third_party' }),
+        }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
         setSaveErrors([typeof data?.error === 'string' ? data.error : 'The program was not saved. Check your connection and try again.']);
         return;
       }
-      router.push(`/dashboard/workouts/programs/${data.id}`);
+      router.push(doneHref(data.id));
     } catch {
       setSaveErrors(['The program was not saved. Check your connection and try again.']);
     } finally {
@@ -147,14 +167,14 @@ export default function ProgramBuilder({ programId }: Props) {
     return (
       <div className="max-w-3xl mx-auto px-4 py-16 text-center space-y-4">
         <p role="alert" className="text-gray-900">{loadError}</p>
-        <Link href="/dashboard/workouts" className="min-h-11 inline-flex items-center px-4 rounded-lg border border-gray-300 text-sm font-semibold text-gray-800 hover:bg-gray-50">Back to workouts</Link>
+        <Link href={client ? `/dashboard/shared-training/${client.ownerId}` : '/dashboard/workouts'} className="min-h-11 inline-flex items-center px-4 rounded-lg border border-gray-300 text-sm font-semibold text-gray-800 hover:bg-gray-50">{client ? 'Back' : 'Back to workouts'}</Link>
       </div>
     );
   }
 
   const weeks = Array.from({ length: grid.weeks }, (_, i) => i + 1);
   const dayNumbers = Array.from({ length: grid.daysPerWeek }, (_, i) => i + 1);
-  const backHref = programId ? `/dashboard/workouts/programs/${programId}` : '/dashboard/workouts';
+  const backHref = client ? `/dashboard/shared-training/${client.ownerId}` : programId ? `/dashboard/workouts/programs/${programId}` : '/dashboard/workouts';
 
   return (
     <div className="max-w-3xl mx-auto px-4 pt-8 pb-40 space-y-6">
@@ -163,10 +183,12 @@ export default function ProgramBuilder({ programId }: Props) {
           <ArrowLeft className="w-4 h-4" aria-hidden="true" />
         </Link>
         <div>
-          <p className="text-xs font-medium text-fuchsia-700">Program builder</p>
+          <p className="text-xs font-medium text-fuchsia-700">{client ? `Program builder: ${client.name}'s program` : 'Program builder'}</p>
           <h1 className="text-2xl font-bold text-gray-900 leading-tight">{programId ? 'Edit program' : 'New program'}</h1>
           <p className="text-sm text-gray-600 mt-1">
-            Put one of your workout templates on each training day. Each template you pick is copied into the program when you save, so editing the original later leaves the program as it is.
+            {client
+              ? `You are changing ${client.name}'s program as their trainer. Choose from their workout templates. When you save, ${client.name} sees what you changed. To change the exercises inside a workout, leave them a note.`
+              : 'Put one of your workout templates on each training day. Each template you pick is copied into the program when you save, so editing the original later leaves the program as it is.'}
           </p>
         </div>
       </div>
@@ -201,12 +223,32 @@ export default function ProgramBuilder({ programId }: Props) {
         <p id="pb-percent-hint" className="text-xs text-gray-600">
           When every working set reached the top of its rep range, the next workout suggests about this much more weight (or more reps).
         </p>
+        {!client && (
+          <div>
+            <label htmlFor="pb-owns" className="min-h-11 inline-flex items-center gap-3 text-sm font-medium text-gray-900 cursor-pointer">
+              <input
+                id="pb-owns"
+                type="checkbox"
+                checked={owns}
+                onChange={(e) => setOwns(e.target.checked)}
+                aria-describedby="pb-owns-hint"
+                className="w-5 h-5 rounded border-gray-300 text-sky-600 focus:ring-sky-500"
+              />
+              I own this program or wrote it
+            </label>
+            <p id="pb-owns-hint" className="text-xs text-gray-600">
+              Only a program you own or wrote can be sent to a client. Leave this off for one you bought or copied.
+            </p>
+          </div>
+        )}
         {resizeWarning && <p role="alert" className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">{resizeWarning}</p>}
       </section>
 
       {library.length === 0 && own.length === 0 && (
         <p className="text-sm text-gray-700 bg-white border border-dashed border-gray-300 rounded-2xl px-4 py-3">
-          You have no workout templates yet. Create one on the Workouts page (New Template), then come back to put it on a day.
+          {client
+            ? `${client.name} has no workout templates yet.`
+            : 'You have no workout templates yet. Create one on the Workouts page (New Template), then come back to put it on a day.'}
         </p>
       )}
 
@@ -286,7 +328,7 @@ export default function ProgramBuilder({ programId }: Props) {
                                 </optgroup>
                               )}
                               {library.length > 0 && (
-                                <optgroup label="Your templates (copied in when you save)">
+                                <optgroup label={client ? 'Their templates (copied in when you save)' : 'Your templates (copied in when you save)'}>
                                   {library.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
                                 </optgroup>
                               )}
@@ -314,7 +356,7 @@ export default function ProgramBuilder({ programId }: Props) {
                             />
                             Rest day after
                           </label>
-                          {ownTemplate && (
+                          {ownTemplate && !client && (
                             <button
                               type="button"
                               onClick={() => setEditing(ownTemplate)}
