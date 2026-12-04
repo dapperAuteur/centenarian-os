@@ -192,7 +192,7 @@ Click **Progress** on the Workouts hub. Choose a period: the last few weeks, **A
 
 ### Programs
 
-A program schedules workouts by week and day. Press **Import a program** in the Programs section, choose a program file, check what it will create, and press **Import**. Open the program to see **Up next** and each week's days, and press **Start** on a day to log it set by set. Finished days are ticked, so the program always knows what comes next.
+A program schedules workouts by week and day. Press **New program** in the Programs section to build one from your templates: set the weeks and training days, choose a workout for each day, and use **Copy week 1 to every week** to fill the rest. Each template you pick is copied into the program, so later edits to the original leave it alone. Or press **Import a program**, choose a program file, check what it will create, and press **Import**. **Edit program** on a program's page opens the builder again. Open the program to see **Up next** and each week's days, and press **Start** on a day to log it set by set. Finished days are ticked, so the program always knows what comes next.
 
 ---
 
