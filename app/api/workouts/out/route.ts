@@ -1,10 +1,16 @@
 // app/api/workouts/out/route.ts
-// GET ?template=<id> | ?program=<id>, &from=<placement>
-// A click on a workout's or program's source link (migration 239): records the
-// click in workout_link_clicks, then sends the browser to the source. The link
-// is looked up by id, among the caller's own templates and programs or public
-// templates, so this route can never be used to send someone to a URL of an
-// attacker's choosing. Anything it cannot find goes back to Workouts.
+// A click on a workout's or program's source link (migration 239), counted in
+// workout_link_clicks for the admin dashboard's Workout links card.
+//
+// POST ?template=<id> | ?program=<id>, &from=<placement>: the beacon the app's
+//   Learn more link sends when tapped. The link itself points at the source, so
+//   it opens without signing in; this only counts. Answers 204 either way.
+// GET (same query): counts, then redirects to the source. Kept for links saved
+//   before the link pointed at the source directly.
+//
+// The source is looked up by id, among the caller's own templates and programs
+// or public templates, so this route never sends anyone to a URL of an
+// attacker's choosing, and a click on a template it cannot find is not counted.
 
 import { NextRequest, NextResponse } from 'next/server';
 import { isUuid } from '@/lib/auth/ownership';
@@ -13,13 +19,13 @@ import { SOURCE_PLACEMENTS, type SourcePlacement } from '@/lib/workouts/source-l
 
 type Row = { source_url?: string | null; source_label?: string | null };
 
-export async function GET(request: NextRequest) {
+/** Look the source up, record the click, and return its URL (null when there is none to go to). */
+async function recordClick(request: NextRequest): Promise<string | null> {
   const params = request.nextUrl.searchParams;
   const templateId = params.get('template');
   const programId = params.get('program');
   const fromParam = params.get('from') ?? 'card';
   const placement: SourcePlacement = (SOURCE_PLACEMENTS as readonly string[]).includes(fromParam) ? (fromParam as SourcePlacement) : 'card';
-  const back = NextResponse.redirect(new URL('/dashboard/workouts', request.url));
 
   const userId = await currentUserId();
   const db = getDb();
@@ -37,7 +43,7 @@ export async function GET(request: NextRequest) {
     row = data as Row | null;
   }
   const url = row?.source_url;
-  if (!url || !/^https:\/\//.test(url)) return back;
+  if (!url || !/^https:\/\//.test(url)) return null;
 
   // The count never stops the user getting to the page.
   await db
@@ -51,6 +57,15 @@ export async function GET(request: NextRequest) {
       placement,
     })
     .then(() => undefined, () => undefined);
+  return url;
+}
 
-  return NextResponse.redirect(url, 302);
+export async function POST(request: NextRequest) {
+  await recordClick(request).catch(() => null);
+  return new NextResponse(null, { status: 204 });
+}
+
+export async function GET(request: NextRequest) {
+  const url = await recordClick(request).catch(() => null);
+  return url ? NextResponse.redirect(url, 302) : NextResponse.redirect(new URL('/dashboard/workouts', request.url));
 }

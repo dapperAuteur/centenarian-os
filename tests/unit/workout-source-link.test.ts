@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanSource, trackedSourceHref } from '../../lib/workouts/source-link.ts';
+import { cleanSource, safeSourceUrl, trackedSourceHref } from '../../lib/workouts/source-link.ts';
 import { parseWorkoutImport } from '../../lib/workouts/import-format.ts';
 import { importFileToSheetRows, sheetToImportFile } from '../../lib/workouts/sheet-import.ts';
 import { templateToImport } from '../../lib/workouts/export-format.ts';
@@ -53,4 +53,13 @@ test('the import file, the export and the spreadsheet carry a source', () => {
   const back = sheetToImportFile(rows);
   assert.equal(back.ok, true);
   if (back.ok) assert.deepEqual((back.file.templates as Record<string, unknown>[])[0].source, { label: 'From Speedway S1E7', url: 'https://example.org/s1e7' });
+});
+
+test('the Learn more link points at the source itself, and only at an https one', () => {
+  assert.equal(safeSourceUrl('https://www.nasm.org/products/corrective-exercise-specialization'), 'https://www.nasm.org/products/corrective-exercise-specialization');
+  assert.equal(safeSourceUrl('  https://learn.witus.online/bam/two-racetracks '), 'https://learn.witus.online/bam/two-racetracks');
+  assert.equal(safeSourceUrl('http://example.com'), null);
+  assert.equal(safeSourceUrl('javascript:alert(1)'), null);
+  assert.equal(safeSourceUrl('/api/workouts/out?template=x'), null);
+  assert.equal(safeSourceUrl(null), null);
 });
