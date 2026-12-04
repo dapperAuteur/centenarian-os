@@ -13,6 +13,7 @@ import { useTrackPageView } from '@/lib/hooks/useTrackPageView';
 interface ImportSummary {
   dry_run: boolean;
   templates: number;
+  blocks?: number;
   programs: { name: string; days: number; templates: number; id?: string }[];
   exercises: { own: number; from_system: { name: string; as: string }[]; typed: string[] };
 }
@@ -145,6 +146,11 @@ export default function WorkoutImportFilePage() {
             <li>
               {summary.templates} {summary.templates === 1 ? 'workout template' : 'workout templates'}
             </li>
+            {(summary.blocks ?? 0) > 0 && (
+              <li>
+                {summary.blocks} {summary.blocks === 1 ? 'block' : 'blocks'} (supersets, circuits, intervals, EMOM or AMRAP) inside those templates
+              </li>
+            )}
             {summary.programs.map((p) => (
               <li key={p.name}>
                 Program <span className="font-medium">{p.name}</span>: {p.days} training days, using {p.templates} of the templates

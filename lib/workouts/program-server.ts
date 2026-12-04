@@ -7,6 +7,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isUuid } from '@/lib/auth/ownership';
 import { insertChildRows, templateExerciseColumns } from './exercise-rows';
+import { BLOCKS_NOT_READY, blocksReady } from './blocks-server';
 import type { ImportExercise, ParsedImport } from './import-format';
 import type { Outcome } from './session-server';
 
@@ -124,6 +125,8 @@ async function linkExercises(db: SupabaseClient, userId: string, names: readonly
 export interface ImportResult {
   dry_run: boolean;
   templates: number;
+  /** Supersets, circuits, intervals, EMOM and AMRAP blocks across the templates. */
+  blocks: number;
   programs: { name: string; days: number; templates: number; id?: string }[];
   exercises: { own: number; from_system: { name: string; as: string }[]; typed: string[] };
 }
@@ -148,11 +151,16 @@ export async function importWorkouts(
   dryRun: boolean,
 ): Promise<Outcome<ImportResult>> {
   if (file.programs.length > 0 && !(await programsReady(db))) return fail(409, PROGRAMS_NOT_READY, 'programs_not_ready');
+  // Blocks need migration 238; a file without them imports either way.
+  const blockCount = file.templates.reduce((sum, t) => sum + t.blocks.length, 0);
+  const withBlocks = await blocksReady(db);
+  if (blockCount > 0 && !withBlocks) return fail(409, BLOCKS_NOT_READY, 'blocks_not_ready');
 
   const links = await linkExercises(db, userId, file.exerciseNames, dryRun);
   const summary: ImportResult = {
     dry_run: dryRun,
     templates: file.templates.length,
+    blocks: blockCount,
     programs: file.programs.map((p, i) => ({
       name: p.name,
       days: p.days.length,
@@ -193,6 +201,7 @@ export async function importWorkouts(
         purpose: template.purpose,
         visibility: 'private',
         ...(programIndex != null ? { program_id: programIds[programIndex] } : {}),
+        ...(withBlocks ? { blocks: template.blocks } : {}),
       })
       .select('id')
       .maybeSingle();
@@ -200,7 +209,8 @@ export async function importWorkouts(
     const templateId = (data as { id: string }).id;
     templateIds.set(template.key, templateId);
     const rows = template.exercises.map((ex, i) => ({
-      ...templateExerciseColumns(exerciseRow(ex, links.ids), refs),
+      // Before migration 238 there is no block_key column (and the file has no blocks).
+      ...templateExerciseColumns(withBlocks ? exerciseRow(ex, links.ids) : { ...exerciseRow(ex, links.ids), block_key: undefined }, refs),
       template_id: templateId,
       sort_order: i,
     }));

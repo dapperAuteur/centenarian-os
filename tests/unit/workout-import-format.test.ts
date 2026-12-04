@@ -96,3 +96,39 @@ test('a template key may be left out: the name is the key', () => {
   });
   assert.equal(parsed.ok, true);
 });
+
+test('a block entry groups its exercises, takes its kind settings and sets their sets', () => {
+  const parsed = parseWorkoutImport({
+    format: IMPORT_FORMAT,
+    templates: [{
+      name: 'Circuit day',
+      exercises: [
+        { name: 'Goblet Squat', sets: 4, reps: 8 },
+        { kind: 'circuit', label: 'Finisher', rounds: 3, rest_between_exercises_sec: 30, exercises: [
+          { name: 'Push-up', sets: 1, reps: 12 },
+          { name: 'Plank', is_timed: true, duration_sec: 45 },
+        ] },
+        { kind: 'amrap', time_cap_sec: 600, exercises: [{ name: 'Burpee', reps: 5 }] },
+      ],
+    }],
+  });
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) return;
+  const t = parsed.value.templates[0];
+  assert.deepEqual(t.blocks.map((b) => [b.key, b.kind, b.label]), [['b1', 'circuit', 'Finisher'], ['b2', 'amrap', null]]);
+  assert.equal(t.blocks[0].rest_between_rounds_sec, 120, 'a missing setting takes the default');
+  assert.deepEqual(t.exercises.map((e) => [e.name, e.block_key, e.sets]), [
+    ['Goblet Squat', null, 4], ['Push-up', 'b1', 3], ['Plank', 'b1', 3], ['Burpee', 'b2', null],
+  ]);
+});
+
+test('a block with an unknown kind or no exercises is reported', () => {
+  const parsed = parseWorkoutImport({
+    format: IMPORT_FORMAT,
+    templates: [{ name: 'T', exercises: [{ kind: 'tabata', exercises: [{ name: 'Squat' }] }, { kind: 'emom', exercises: [] }] }],
+  });
+  assert.equal(parsed.ok, false);
+  const errors = !parsed.ok ? parsed.errors.join('\n') : '';
+  assert.match(errors, /block 1: kind "tabata" is not one of/);
+  assert.match(errors, /block 2 has no exercises/);
+});
