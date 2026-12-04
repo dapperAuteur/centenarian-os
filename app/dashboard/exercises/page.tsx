@@ -2,7 +2,12 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { ListChecks, Plus, Download, Upload, Search, Loader2, Copy, Trash2, Pencil, BookOpen, Check, ChevronDown, ChevronUp, Info, Dumbbell } from 'lucide-react';
+import { ListChecks, Plus, Download, Upload, Search, Loader2, Copy, Trash2, Pencil, BookOpen, Check, ChevronDown, ChevronUp, Info, Dumbbell, CheckSquare } from 'lucide-react';
+import BulkBar from '@/components/ui/BulkBar';
+import BulkConfirmDialog from '@/components/ui/BulkConfirmDialog';
+import BulkFieldEditModal from '@/components/ui/BulkFieldEditModal';
+import { useBulkSelection } from '@/lib/hooks/useBulkSelection';
+import { countOf, fetchOrThrow, type BulkResult } from '@/lib/bulk/run-bulk';
 import { offlineFetch } from '@/lib/offline/offline-fetch';
 import ExerciseFormModal from '@/components/exercises/ExerciseFormModal';
 import { matchesExerciseSearch, rankExerciseMatches } from '@/lib/exercises/search';
@@ -169,6 +174,52 @@ export default function ExerciseLibraryPage() {
 
   const handleDelete = async (id: string) => {
     await offlineFetch(`/api/exercises/${id}`, { method: 'DELETE' });
+    load();
+  };
+
+  // ── Bulk edit and delete ──────────────────────────────────────────────────────
+  // Each exercise goes through its own route: one used in a workout or a log is
+  // retired (kept for its history, hidden from the library) instead of deleted.
+  const bulk = useBulkSelection();
+  const [bulkEditOpen, setBulkEditOpen] = useState(false);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const nameOf = (id: string) => exercises.find((e) => e.id === id)?.name ?? 'One of them';
+  const failures = <R,>(r: BulkResult<R>) => {
+    if (r.failed.length === 0) return '';
+    const listed = r.failed.slice(0, 5).map((f) => `${nameOf(f.id)} (${f.error})`).join('; ');
+    return ` Not done: ${listed}${r.failed.length > 5 ? `; and ${r.failed.length - 5} more` : ''}. Those are still selected, so you can try again.`;
+  };
+  const handleBulkDelete = async () => {
+    setBulkDeleteOpen(false);
+    await bulk.run(
+      [...bulk.selected],
+      'Deleting',
+      (id) => fetchOrThrow(`/api/exercises/${id}`, { method: 'DELETE' }),
+      (r) => {
+        const retired = r.done.filter((d) => d.value.soft_deleted === true).length;
+        const deleted = r.done.length - retired;
+        const parts = [`Deleted ${countOf(deleted, 'exercise', 'exercises')}.`];
+        if (retired > 0) parts.push(`${countOf(retired, 'exercise was', 'exercises were')} used in a workout or a log, so ${retired === 1 ? 'it was' : 'they were'} retired instead: hidden from your library, kept in your history.`);
+        return { text: parts.join(' ') + failures(r), error: r.failed.length > 0 };
+      },
+    );
+    load();
+  };
+  const handleBulkEdit = async (changes: Record<string, string>) => {
+    setBulkEditOpen(false);
+    const body: Record<string, unknown> = {};
+    if (changes.category_id) body.category_id = changes.category_id === 'none' ? null : changes.category_id;
+    if (changes.equipment_needed) body.equipment_needed = changes.equipment_needed;
+    await bulk.run(
+      [...bulk.selected],
+      'Saving',
+      (id) => fetchOrThrow(`/api/exercises/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+      (r) => ({ text: `Saved ${countOf(r.done.length, 'exercise', 'exercises')}.${failures(r)}`, error: r.failed.length > 0 }),
+    );
     load();
   };
 
@@ -362,6 +413,19 @@ export default function ExerciseLibraryPage() {
             </div>
           )}
 
+          {!loading && filtered.length > 0 && !bulk.selecting && (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={bulk.start}
+                aria-label="Select exercises to edit or delete together"
+                className="min-h-11 inline-flex items-center gap-1.5 px-3 text-sm font-medium text-fuchsia-700 hover:text-fuchsia-800"
+              >
+                <CheckSquare className="w-4 h-4" aria-hidden="true" /> Select
+              </button>
+            </div>
+          )}
+
           {/* Exercise grid */}
           {loading ? (
             <div className="flex justify-center py-12">
@@ -385,7 +449,20 @@ export default function ExerciseLibraryPage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {filtered.map((ex) => (
+              {filtered.map((ex) => bulk.selecting ? (
+                <label
+                  key={ex.id}
+                  className={`flex items-center gap-3 min-h-11 p-4 rounded-xl border cursor-pointer transition ${bulk.selected.has(ex.id) ? 'border-sky-500 bg-sky-50' : 'border-gray-200 bg-white hover:bg-gray-50'}`}
+                >
+                  <input type="checkbox" checked={bulk.selected.has(ex.id)} onChange={() => bulk.toggle(ex.id)} className="w-5 h-5 shrink-0 accent-sky-600" />
+                  <span className="min-w-0">
+                    <span className="block text-sm font-semibold text-gray-900 truncate">{ex.name}</span>
+                    <span className="block text-xs text-gray-600">
+                      {[ex.exercise_categories?.name, ex.equipment_needed ? EQUIPMENT_LABELS[ex.equipment_needed] ?? ex.equipment_needed : null, `used ${ex.use_count} time${ex.use_count !== 1 ? 's' : ''}`].filter(Boolean).join(' · ')}
+                    </span>
+                  </span>
+                </label>
+              ) : (
                 <div key={ex.id} className="bg-white border border-gray-200 rounded-xl p-4 hover:shadow-sm transition group flex flex-col gap-3">
                   <Link href={`/dashboard/exercises/${ex.id}`} className="block flex-1">
                     <div className="flex items-start justify-between mb-1.5 gap-2">
@@ -445,6 +522,43 @@ export default function ExerciseLibraryPage() {
               ))}
             </div>
           )}
+
+          {bulk.selecting && (
+            <BulkBar
+              one="exercise"
+              many="exercises"
+              selected={bulk.selected.size}
+              shown={filtered.length}
+              onSelectAllShown={() => bulk.selectMany(filtered.map((ex) => ex.id))}
+              onClear={bulk.clear}
+              onDone={bulk.stop}
+              onEdit={() => setBulkEditOpen(true)}
+              onDelete={() => setBulkDeleteOpen(true)}
+              progress={bulk.progress}
+              message={bulk.message?.text}
+              messageIsError={bulk.message?.error}
+            />
+          )}
+          <BulkFieldEditModal
+            isOpen={bulkEditOpen}
+            title={`Edit ${countOf(bulk.selected.size, 'exercise', 'exercises')}`}
+            fields={[
+              { key: 'category_id', label: 'Category', options: [...categories.map((c) => ({ value: c.id, label: c.name })), { value: 'none', label: 'No category' }] },
+              { key: 'equipment_needed', label: 'Equipment needed', options: Object.entries(EQUIPMENT_LABELS).map(([value, label]) => ({ value, label })) },
+            ]}
+            onCancel={() => setBulkEditOpen(false)}
+            onApply={handleBulkEdit}
+          />
+          <BulkConfirmDialog
+            isOpen={bulkDeleteOpen}
+            title={`Delete ${countOf(bulk.selected.size, 'exercise', 'exercises')}?`}
+            confirmLabel="Delete"
+            onCancel={() => setBulkDeleteOpen(false)}
+            onConfirm={handleBulkDelete}
+          >
+            <p>Exercises no workout or log uses are deleted, with their photos and audio.</p>
+            <p>An exercise a workout template or a logged workout uses is retired instead: it leaves your library and pickers, and your history keeps it.</p>
+          </BulkConfirmDialog>
         </>
       )}
 
