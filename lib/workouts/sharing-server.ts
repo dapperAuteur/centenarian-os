@@ -17,7 +17,7 @@ import { exportWorkouts } from './export-server';
 import { parseWorkoutImport } from './import-format';
 import { importWorkouts, listPrograms, loadProgram, saveProgram, type ProgramView, type SavedProgram } from './program-server';
 import { loadSession, type Outcome, type SessionView } from './session-server';
-import { weekStart } from './session-shape';
+import { describeProgramChange, isRole, lastWeekStart, maskDays, weekCounts, type ShareRole } from './sharing-rules';
 import { SHARING_NOT_READY, sharingReady } from './sharing-ready';
 
 type Row = Record<string, unknown>;
@@ -29,9 +29,7 @@ const str = (v: unknown) => (typeof v === 'string' ? v : null);
 const isDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
 const todayOf = (v: unknown) => (isDate(v) ? v : new Date().toISOString().slice(0, 10));
 
-export const ROLES = ['viewer', 'trainer'] as const;
-export type ShareRole = (typeof ROLES)[number];
-export const isRole = (v: unknown): v is ShareRole => v === 'viewer' || v === 'trainer';
+export type { ShareRole } from './sharing-rules';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const NOTE_MAX = 2000;
@@ -170,11 +168,7 @@ export async function accessTo(db: SupabaseClient, memberId: string, ownerId: st
 
 /** A program as the member may see it: logs before visible_from lose their link and date. */
 function maskProgram(program: ProgramView, visibleFrom: string | null): ProgramView {
-  if (!visibleFrom) return program;
-  return {
-    ...program,
-    days: program.days.map((d) => (d.log_date && d.log_date < visibleFrom ? { ...d, log_id: null, log_date: null } : d)),
-  };
+  return visibleFrom ? { ...program, days: maskDays(program.days, visibleFrom) } : program;
 }
 
 // ── The member's side: the roster ("Shared with you") ─────────────────────────────
@@ -198,10 +192,7 @@ export async function listClients(db: SupabaseClient, memberId: string, todayInp
   if (error) return (await sharingReady(db)) ? fail(500, 'Could not load what is shared with you') : { ok: true, value: { ready: false, clients: [] } };
   const shares = (data ?? []) as Row[];
   const today = todayOf(todayInput);
-  const thisWeek = weekStart(today);
-  const lastWeekDate = new Date(`${thisWeek}T00:00:00Z`);
-  lastWeekDate.setUTCDate(lastWeekDate.getUTCDate() - 7);
-  const lastWeek = lastWeekDate.toISOString().slice(0, 10);
+  const lastWeek = lastWeekStart(today);
   const names = await people(db, shares.map((s) => String(s.owner_id)));
 
   const clients = await Promise.all(shares.map(async (s): Promise<ClientSummary> => {
@@ -216,8 +207,7 @@ export async function listClients(db: SupabaseClient, memberId: string, todayInp
       db.from('workout_settings').select('weekly_goal_days').eq('user_id', ownerId).maybeSingle(),
       listPrograms(db, ownerId),
     ]);
-    const days = new Set(((recent.data ?? []) as Row[]).map((r) => String(r.date)));
-    const count = (from: string, to: string) => [...days].filter((d) => d >= from && d < to).length;
+    const weeks = weekCounts(((recent.data ?? []) as Row[]).map((r) => String(r.date)), today);
     const active = programs.ok
       ? programs.value.programs.filter((p) => !p.paused_at).sort((a, b) => (b.started_on ?? '').localeCompare(a.started_on ?? ''))[0]
       : undefined;
@@ -227,8 +217,8 @@ export async function listClients(db: SupabaseClient, memberId: string, todayInp
       role: isRole(s.role) ? s.role : 'viewer',
       visible_from: visibleFrom,
       last_workout: str(((last.data ?? []) as Row[])[0]?.date),
-      this_week: count(thisWeek, '9999-12-31'),
-      last_week: count(lastWeek, thisWeek),
+      this_week: weeks.this_week,
+      last_week: weeks.last_week,
       goal: typeof (settings.data as Row | null)?.weekly_goal_days === 'number' ? Number((settings.data as Row).weekly_goal_days) : null,
       program: active ? { id: active.id, name: active.name, done: active.done, total: active.days.length } : null,
     };
@@ -411,29 +401,12 @@ export async function saveClientProgram(
   if (!saved.ok) return saved;
 
   const after = await loadProgram(db, ownerId, programId);
-  const parts: string[] = [];
-  if (after.ok) {
-    const a = after.value;
-    const b = before.value;
-    if (a.name !== b.name) parts.push(`renamed it from "${b.name}"`);
-    if (a.progression_percent !== b.progression_percent) parts.push(`changed the step up from ${b.progression_percent}% to ${a.progression_percent}%`);
-    const slot = (d: { week_number: number; day_number: number }) => `${d.week_number}-${d.day_number}`;
-    const beforeDays = new Map(b.days.map((d) => [slot(d), d]));
-    const changed = a.days.filter((d) => {
-      const old = beforeDays.get(slot(d));
-      return !old || old.template_name !== d.template_name || old.label !== d.label;
-    }).length;
-    if (changed > 0) parts.push(`changed ${changed} ${changed === 1 ? 'day' : 'days'}`);
-    if (saved.value.removed_days > 0) parts.push(`removed ${saved.value.removed_days} ${saved.value.removed_days === 1 ? 'day' : 'days'}`);
-    if (a.days.length > b.days.length) parts.push(`added ${a.days.length - b.days.length} ${a.days.length - b.days.length === 1 ? 'day' : 'days'}`);
-  }
-  const name = after.ok ? after.value.name : before.value.name;
   await recordChange(db, {
     owner_id: ownerId,
     trainer_id: trainerId,
     program_id: programId,
     kind: 'program_edited',
-    summary: parts.length > 0 ? `Edited "${name}": ${parts.join(', ')}.` : `Saved "${name}" with no changes to its schedule.`,
+    summary: describeProgramChange(before.value, after.ok ? after.value : before.value),
   });
   return saved;
 }
