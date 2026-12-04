@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, CheckCircle2, CircleDot, ListChecks, Moon, Trash2 } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, CircleDot, ListChecks, Moon, Pencil, Trash2 } from 'lucide-react';
 import { offlineFetch } from '@/lib/offline/offline-fetch';
 import { todayLocal } from '@/lib/dates/local';
 import { useTrackPageView } from '@/lib/hooks/useTrackPageView';
@@ -166,13 +166,19 @@ export default function ProgramPage() {
         <Link href="/dashboard/workouts" aria-label="Back to workouts" className="min-h-11 min-w-11 flex items-center justify-center rounded-lg text-gray-600 hover:bg-gray-100">
           <ArrowLeft className="w-4 h-4" aria-hidden="true" />
         </Link>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <p className="text-xs font-medium text-fuchsia-700">Program</p>
           <h1 className="text-2xl font-bold text-gray-900 leading-tight">{program.name}</h1>
           <p className="text-sm text-gray-600 mt-1">
             {weeks.length} {weeks.length === 1 ? 'week' : 'weeks'}, {total} training days. {program.done} done.
           </p>
         </div>
+        <Link
+          href={`/dashboard/workouts/programs/${program.id}/edit`}
+          className="ml-auto shrink-0 min-h-11 px-3 inline-flex items-center gap-1.5 rounded-lg border border-gray-300 text-sm font-medium text-gray-800 hover:bg-gray-50"
+        >
+          <Pencil className="w-4 h-4" aria-hidden="true" /> Edit program
+        </Link>
       </div>
 
       <div className="h-2 rounded-full bg-gray-200 overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={program.done} aria-label={`${program.done} of ${total} days done`}>

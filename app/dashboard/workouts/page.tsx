@@ -418,17 +418,25 @@ export default function WorkoutsPage() {
           <section aria-labelledby="programs-heading" className="space-y-2">
             <div className="flex items-center justify-between gap-2">
               <h2 id="programs-heading" className="text-sm font-semibold text-gray-900">Programs</h2>
-              <Link
-                href="/dashboard/workouts/import-file"
-                className="min-h-11 inline-flex items-center gap-1.5 px-3 text-sm font-medium text-sky-700 hover:text-sky-800"
-              >
-                <Upload className="w-4 h-4" aria-hidden="true" /> Import a program
-              </Link>
+              <div className="flex flex-wrap justify-end">
+                <Link
+                  href="/dashboard/workouts/programs/new"
+                  className="min-h-11 inline-flex items-center gap-1.5 px-3 text-sm font-medium text-sky-700 hover:text-sky-800"
+                >
+                  <Plus className="w-4 h-4" aria-hidden="true" /> New program
+                </Link>
+                <Link
+                  href="/dashboard/workouts/import-file"
+                  className="min-h-11 inline-flex items-center gap-1.5 px-3 text-sm font-medium text-sky-700 hover:text-sky-800"
+                >
+                  <Upload className="w-4 h-4" aria-hidden="true" /> Import a program
+                </Link>
+              </div>
             </div>
             {programs.length === 0 ? (
               <p className="text-sm text-gray-600 bg-white border border-dashed border-gray-300 rounded-2xl px-4 py-3">
-                No programs yet. A program schedules workouts by week and day and shows what comes next. Import one from a
-                program file.
+                No programs yet. A program schedules workouts by week and day and shows what comes next. Build one from your
+                templates with New program, or import one from a program file.
               </p>
             ) : (
               programs.map((p) => {

@@ -9,6 +9,7 @@ import { isUuid } from '@/lib/auth/ownership';
 import { insertChildRows, templateExerciseColumns } from './exercise-rows';
 import { BLOCKS_NOT_READY, blocksReady } from './blocks-server';
 import type { ImportExercise, ParsedImport } from './import-format';
+import { parseProgramInput } from './program-builder';
 import type { Outcome } from './session-server';
 
 type Row = Record<string, unknown>;
@@ -361,6 +362,184 @@ export async function loadProgram(db: SupabaseClient, userId: string, programId:
 }
 
 /** Deletes the program, its schedule and its templates. Logged workouts stay, unlinked. */
+// ── Building a program ──────────────────────────────────────────────────────────────
+
+/**
+ * A copy of one of the user's templates (its exercises and blocks too) that
+ * belongs to a program, so editing the original later does not change the
+ * program (BAM's choice, plan 75). Returns the copy's id, or null.
+ */
+async function copyTemplateIntoProgram(db: SupabaseClient, userId: string, templateId: string, programId: string): Promise<string | null> {
+  const { data: source } = await db
+    .from('workout_templates')
+    .select('*, workout_template_exercises(*)')
+    .eq('id', templateId)
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (!source) return null;
+  const t = source as Row;
+  const { data: created, error } = await db
+    .from('workout_templates')
+    .insert({
+      user_id: userId,
+      name: t.name,
+      description: t.description ?? null,
+      category: t.category ?? null,
+      category_id: t.category_id ?? null,
+      estimated_duration_min: t.estimated_duration_min ?? null,
+      purpose: Array.isArray(t.purpose) ? t.purpose : [],
+      visibility: 'private',
+      program_id: programId,
+      ...(Array.isArray(t.blocks) ? { blocks: t.blocks } : {}),
+    })
+    .select('id')
+    .maybeSingle();
+  if (error || !created) return null;
+  const copyId = (created as { id: string }).id;
+  const rows = ((t.workout_template_exercises as Row[] | undefined) ?? []).map((row) => {
+    const copy: Row = { ...row, template_id: copyId };
+    delete copy.id;
+    delete copy.created_at;
+    return copy;
+  });
+  if (rows.length > 0) {
+    const insertError = await insertChildRows(db, 'workout_template_exercises', rows);
+    if (insertError) {
+      await db.from('workout_templates').delete().eq('id', copyId).eq('user_id', userId);
+      return null;
+    }
+  }
+  return copyId;
+}
+
+export interface SavedProgram {
+  id: string;
+  /** Templates copied into the program this time. */
+  copied: number;
+  /** Days removed from the schedule. Workouts logged on them stay in history. */
+  removed_days: number;
+}
+
+/**
+ * Creates (no programId) or updates a program from the builder. Each day's
+ * workout is a template that belongs to the program: a template chosen from
+ * the user's library is copied in once, however many days use it. Days are
+ * matched by week and day, so a day that was logged keeps its link to the log.
+ * The program's own templates no longer on any day are removed.
+ */
+export async function saveProgram(db: SupabaseClient, userId: string, body: unknown, programId?: string): Promise<Outcome<SavedProgram>> {
+  if (!(await programsReady(db))) return fail(409, PROGRAMS_NOT_READY, 'programs_not_ready');
+  const parsed = parseProgramInput(body);
+  if (!parsed.ok) return fail(400, parsed.errors.join(' '));
+  const input = parsed.value;
+
+  if (programId !== undefined) {
+    if (!isUuid(programId)) return fail(404, 'That program was not found.');
+    const { data, error } = await db.from('workout_programs').select('id').eq('id', programId).eq('user_id', userId).maybeSingle();
+    if (error) return fail(500, 'Could not save the program');
+    if (!data) return fail(404, 'That program was not found.');
+  }
+
+  // Every chosen workout must be one of the user's own templates.
+  const chosen = [...new Set(input.days.map((d) => d.template_id))];
+  if (!chosen.every(isUuid)) return fail(400, 'One of the chosen workouts was not found. Reload the page and choose it again.');
+  const { data: found, error: findError } = await db
+    .from('workout_templates')
+    .select('id, program_id')
+    .in('id', chosen)
+    .eq('user_id', userId);
+  if (findError) return fail(500, 'Could not save the program');
+  const owner = new Map(((found ?? []) as { id: string; program_id: string | null }[]).map((t) => [t.id, t.program_id]));
+  if (chosen.some((id) => !owner.has(id))) return fail(400, 'One of the chosen workouts was not found. Reload the page and choose it again.');
+
+  // The program itself.
+  const fields = {
+    name: input.name,
+    description: input.description,
+    progression_percent: input.progression_percent,
+  };
+  let id = programId;
+  const isNew = id === undefined;
+  if (isNew) {
+    const { data, error } = await db.from('workout_programs').insert({ user_id: userId, ...fields }).select('id').maybeSingle();
+    if (error || !data) return fail(500, 'Could not save the program');
+    id = (data as { id: string }).id;
+  } else {
+    const { error } = await db.from('workout_programs').update({ ...fields, updated_at: new Date().toISOString() }).eq('id', id as string).eq('user_id', userId);
+    if (error) return fail(500, 'Could not save the program');
+  }
+  const pid = id as string;
+  const undo = async () => {
+    if (isNew) await db.from('workout_programs').delete().eq('id', pid).eq('user_id', userId);
+  };
+
+  // Copy in each template that does not already belong to this program.
+  const target = new Map<string, string>();
+  let copied = 0;
+  for (const templateId of chosen) {
+    if (owner.get(templateId) === pid) {
+      target.set(templateId, templateId);
+      continue;
+    }
+    const copyId = await copyTemplateIntoProgram(db, userId, templateId, pid);
+    if (!copyId) {
+      await undo();
+      return fail(500, 'A workout could not be copied into the program. Nothing was changed; try again.');
+    }
+    target.set(templateId, copyId);
+    copied++;
+  }
+
+  // The schedule, matched by week and day.
+  const { data: existingDays, error: daysError } = await db
+    .from('workout_program_days')
+    .select('id, week_number, day_number')
+    .eq('program_id', pid);
+  if (daysError) {
+    await undo();
+    return fail(500, 'Could not save the schedule');
+  }
+  const slot = (w: number, d: number) => `${w}-${d}`;
+  const bySlot = new Map(((existingDays ?? []) as { id: string; week_number: number; day_number: number }[]).map((d) => [slot(d.week_number, d.day_number), d.id]));
+  const inserts: Row[] = [];
+  for (const day of input.days) {
+    const values = {
+      label: day.label,
+      block_label: day.block_label,
+      template_id: target.get(day.template_id) ?? null,
+      rest_day_after: day.rest_day_after,
+    };
+    const existing = bySlot.get(slot(day.week, day.day));
+    if (existing) {
+      const { error } = await db.from('workout_program_days').update(values).eq('id', existing).eq('program_id', pid);
+      if (error) return fail(500, 'Could not save the schedule');
+      bySlot.delete(slot(day.week, day.day));
+    } else {
+      inserts.push({ program_id: pid, week_number: day.week, day_number: day.day, ...values });
+    }
+  }
+  if (inserts.length > 0) {
+    const { error } = await db.from('workout_program_days').insert(inserts);
+    if (error) {
+      await undo();
+      return fail(500, 'Could not save the schedule');
+    }
+  }
+  const removed = [...bySlot.values()];
+  if (removed.length > 0) {
+    const { error } = await db.from('workout_program_days').delete().in('id', removed).eq('program_id', pid);
+    if (error) return fail(500, 'Could not save the schedule');
+  }
+
+  // The program's own templates that no day uses any more.
+  const inUse = new Set(target.values());
+  const { data: own } = await db.from('workout_templates').select('id').eq('program_id', pid).eq('user_id', userId);
+  const unused = ((own ?? []) as { id: string }[]).map((t) => t.id).filter((tid) => !inUse.has(tid));
+  if (unused.length > 0) await db.from('workout_templates').delete().in('id', unused).eq('user_id', userId);
+
+  return { ok: true, value: { id: pid, copied, removed_days: removed.length } };
+}
+
 export async function deleteProgram(db: SupabaseClient, userId: string, programId: string): Promise<Outcome<{ deleted: true }>> {
   if (!isUuid(programId)) return fail(404, 'That program was not found.');
   const { data, error } = await db.from('workout_programs').delete().eq('id', programId).eq('user_id', userId).select('id');
