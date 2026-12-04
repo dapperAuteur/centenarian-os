@@ -456,6 +456,122 @@ export async function loadSession(db: SupabaseClient, userId: string, logId: str
   };
 }
 
+// ── The preview before Start ───────────────────────────────────────────────────
+
+export interface PreviewExercise {
+  id: string;
+  name: string;
+  exercise_id: string | null;
+  block_key: string | null;
+  sets_planned: number | null;
+  reps_min: number | null;
+  reps_max: number | null;
+  rest_sec_min: number | null;
+  rest_sec_max: number | null;
+  duration_sec: number | null;
+  target_weight_lbs: number | null;
+  is_timed: boolean;
+  is_bodyweight: boolean;
+  per_side: boolean;
+  phase: string | null;
+  notes: string | null;
+  last: LastSession | null;
+}
+
+export interface WorkoutPreview {
+  template: { id: string; name: string; description: string | null; blocks: unknown };
+  unit: WeightUnit;
+  progression_percent: number;
+  exercises: PreviewExercise[];
+}
+
+const numberOrNull = (v: unknown) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+
+/**
+ * A template's exercises as the workout screen would start them, with what was
+ * done last time on each, so the user can see the workout before pressing
+ * Start. Reads only: nothing is created.
+ */
+export async function loadWorkoutPreview(db: SupabaseClient, userId: string, templateId: string): Promise<Outcome<WorkoutPreview>> {
+  if (!isUuid(templateId)) return fail(404, 'That workout template was not found.');
+  const allowed = await checkOwned(db, userId, 'workout_templates', templateId, { allowPublic: true });
+  if (allowed.failed) return fail(500, 'Could not load the workout');
+  if (!allowed.allowed) return fail(404, 'That workout template was not found.');
+  const { data, error } = await db
+    .from('workout_templates')
+    // '*' so blocks and program_id come along once their migrations exist.
+    .select('*, workout_template_exercises(*)')
+    .eq('id', templateId)
+    .maybeSingle();
+  if (error) return fail(500, 'Could not load the workout');
+  const template = data as Row | null;
+  if (!template) return fail(404, 'That workout template was not found.');
+
+  const rows = ((template.workout_template_exercises as Row[] | undefined) ?? [])
+    .slice()
+    .sort((a, b) => Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0));
+  const inputs = rows.map(templateRowToLogInput);
+
+  const exerciseIds = [...new Set(inputs.map((r) => r.exercise_id).filter(isUuid))];
+  const names = [...new Set(inputs.map((r) => String(r.name ?? '')).filter(Boolean))];
+  const priors = await perSetReady(db)
+    ? await loadMatchingPriors(db, userId, { exerciseIds, names }, { onOrBefore: new Date().toISOString().slice(0, 10) })
+    : [];
+
+  const [unit, progressionPercent] = await Promise.all([
+    loadWeightUnit(db, userId),
+    (async () => {
+      if (!isUuid(template.program_id)) return 10;
+      const { data: program } = await db
+        .from('workout_programs')
+        .select('progression_percent')
+        .eq('id', template.program_id)
+        .eq('user_id', userId)
+        .maybeSingle();
+      const percent = Number((program as Row | null)?.progression_percent);
+      return Number.isFinite(percent) && percent > 0 ? percent : 10;
+    })(),
+  ]);
+
+  return {
+    ok: true,
+    value: {
+      template: {
+        id: template.id as string,
+        name: String(template.name ?? ''),
+        description: (template.description as string | null) ?? null,
+        blocks: storedBlocks(template),
+      },
+      unit,
+      progression_percent: progressionPercent,
+      exercises: rows.map((row, i) => {
+        const input = inputs[i];
+        const name = String(input.name ?? '');
+        const exerciseId = isUuid(input.exercise_id) ? (input.exercise_id as string) : null;
+        return {
+          id: String(row.id),
+          name,
+          exercise_id: exerciseId,
+          block_key: (row.block_key as string | null | undefined) ?? null,
+          sets_planned: numberOrNull(input.sets_planned),
+          reps_min: numberOrNull(input.reps_min),
+          reps_max: numberOrNull(input.reps_max),
+          rest_sec_min: numberOrNull(input.rest_sec_min),
+          rest_sec_max: numberOrNull(input.rest_sec_max),
+          duration_sec: numberOrNull(input.duration_sec),
+          target_weight_lbs: numberOrNull(row.weight_lbs),
+          is_timed: input.is_timed === true,
+          is_bodyweight: input.is_bodyweight === true,
+          per_side: input.per_side === true,
+          phase: (input.phase as string | null) ?? null,
+          notes: (row.notes as string | null) ?? null,
+          last: findLastSession({ name, exercise_id: exerciseId }, priors),
+        };
+      }),
+    },
+  };
+}
+
 // ── Sets ────────────────────────────────────────────────────────────────────────
 
 /** The logged exercise, when it belongs to this workout of this user. */

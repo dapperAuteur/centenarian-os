@@ -7,8 +7,9 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { ChartLine, ExternalLink, Plus, Repeat, Trash2 } from 'lucide-react';
 import ExercisePicker from '@/components/exercises/ExercisePicker';
-import { DEFAULT_WEIGHT_STEP, convertWeight, roundToStep, suggestNext, type WeightUnit } from '@/lib/workouts/prescription';
-import { formatRange, formatSetsLine, suggestionText, targetParts } from '@/lib/workouts/format';
+import { DEFAULT_WEIGHT_STEP, type WeightUnit } from '@/lib/workouts/prescription';
+import { formatRange, formatSetsLine, targetParts } from '@/lib/workouts/format';
+import { todayTarget } from '@/lib/workouts/today-target';
 import { MAX_SETS_PER_EXERCISE, type SetKind } from '@/lib/workouts/session-shape';
 import SetRow from './SetRow';
 import Countdown from './Countdown';
@@ -62,22 +63,11 @@ export default function SessionExerciseCard({
   const timedSeconds = exercise.is_timed ? exercise.duration_sec ?? exercise.reps_max ?? exercise.reps_min ?? null : null;
   const warmupCount = Math.min(Math.max(warmupRows, highest('warmup')), MAX_SETS_PER_EXERCISE);
 
-  // The suggestion for today, from last time. A first-time exercise takes the
-  // plan's starting weight when the template gives one.
-  const suggestion = exercise.is_timed
-    ? null
-    : suggestNext({ lastSets: exercise.last?.sets ?? [], repsMin: exercise.reps_min, repsMax: exercise.reps_max, unit, percent: progressionPercent });
-  const planWeight =
-    exercise.target_weight_lbs != null
-      ? roundToStep(convertWeight(exercise.target_weight_lbs, 'lb', unit), 0.5)
-      : null;
-  const suggestedWeight = suggestion?.basis === 'first_time' ? planWeight : suggestion?.weight ?? null;
-  const suggestedReps = suggestion?.reps ?? (exercise.is_timed ? exercise.reps_min ?? null : null);
-  const suggestionLine = suggestion
-    ? suggestion.basis === 'first_time' && planWeight != null && suggestion.reps != null
-      ? `First time logging this. The plan starts at ${planWeight} ${unit} × ${suggestion.reps} reps.`
-      : suggestionText(suggestion, unit, exercise.reps_max ?? exercise.reps_min)
-    : '';
+  // The suggestion for today, from last time (the same one the preview before Start shows).
+  const today = todayTarget(exercise, unit, progressionPercent);
+  const suggestedWeight = today.weight;
+  const suggestedReps = today.reps;
+  const suggestionLine = today.line;
 
   const target = targetParts(exercise);
   const warmupHint = formatRange(exercise.warmup_sets_min, exercise.warmup_sets_max);

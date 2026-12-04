@@ -8,11 +8,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, CheckCircle2, CircleDot, ListChecks, Moon, Pencil, Trash2 } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, ChevronDown, ChevronUp, CircleDot, ListChecks, Moon, Pencil, Trash2 } from 'lucide-react';
 import { offlineFetch } from '@/lib/offline/offline-fetch';
 import { todayLocal } from '@/lib/dates/local';
 import { useTrackPageView } from '@/lib/hooks/useTrackPageView';
 import ExportWorkoutButtons from '@/components/workouts/ExportWorkoutButtons';
+import WorkoutPreview from '@/components/workouts/WorkoutPreview';
 
 type DayStatus = 'done' | 'in_progress' | 'not_started';
 
@@ -57,6 +58,15 @@ export default function ProgramPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  // Days whose exercise list is open. Each loads when first opened.
+  const [openDays, setOpenDays] = useState<Set<string>>(new Set());
+  const toggleDay = (dayId: string) =>
+    setOpenDays((current) => {
+      const next = new Set(current);
+      if (next.has(dayId)) next.delete(dayId);
+      else next.add(dayId);
+      return next;
+    });
 
   const load = useCallback(async () => {
     try {
@@ -203,6 +213,12 @@ export default function ProgramPage() {
               {next.exercise_count ? ` · ${next.exercise_count} exercises` : ''}
             </p>
           </div>
+          {next.template_id && (
+            <div>
+              <h3 className="sr-only">Exercises</h3>
+              <WorkoutPreview templateId={next.template_id} />
+            </div>
+          )}
           {action(next, true)}
         </section>
       ) : (
@@ -258,6 +274,21 @@ export default function ProgramPage() {
                       </div>
                       {action(day)}
                     </div>
+                    {day.template_id && day.id !== next?.id && (
+                      <div className="ml-7">
+                        <button
+                          type="button"
+                          onClick={() => toggleDay(day.id)}
+                          aria-expanded={openDays.has(day.id)}
+                          aria-label={`${openDays.has(day.id) ? 'Hide' : 'See'} the exercises for week ${day.week_number} day ${day.day_number}`}
+                          className="min-h-11 inline-flex items-center gap-1 text-xs font-medium text-sky-700 hover:underline"
+                        >
+                          {openDays.has(day.id) ? 'Hide exercises' : 'See exercises'}
+                          {openDays.has(day.id) ? <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" /> : <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />}
+                        </button>
+                        {openDays.has(day.id) && <WorkoutPreview templateId={day.template_id} />}
+                      </div>
+                    )}
                     {day.rest_day_after && (
                       <p className="mt-2 ml-7 text-xs text-gray-600 flex items-center gap-1">
                         <Moon className="w-3.5 h-3.5" aria-hidden="true" /> Rest day after this one
