@@ -9,6 +9,7 @@ import { isUuid } from '@/lib/auth/ownership';
 import { insertChildRows, templateExerciseColumns } from './exercise-rows';
 import { BLOCKS_NOT_READY, blocksReady } from './blocks-server';
 import { SOURCE_NOT_READY, prepareSource, sourceReady } from './source-server';
+import { LIBRARY_NOT_READY, libraryReady } from './library-server';
 import type { ImportExercise, ParsedImport } from './import-format';
 import { parseProgramInput } from './program-builder';
 import type { Outcome } from './session-server';
@@ -160,6 +161,9 @@ export async function importWorkouts(
   // Source links need migration 239; a file without them imports either way.
   const sourceCount = file.templates.filter((t) => t.source).length + file.programs.filter((p) => p.source).length;
   if (sourceCount > 0 && !(await sourceReady(db))) return fail(409, SOURCE_NOT_READY, 'source_not_ready');
+  // Tags and collections need migration 241; a file without them imports either way.
+  const grouped = file.templates.some((t) => t.tags.length > 0 || t.collection);
+  if (grouped && !(await libraryReady(db))) return fail(409, LIBRARY_NOT_READY, 'library_not_ready');
 
   const links = await linkExercises(db, userId, file.exerciseNames, dryRun);
   const summary: ImportResult = {
@@ -209,6 +213,7 @@ export async function importWorkouts(
         ...(programIndex != null ? { program_id: programIds[programIndex] } : {}),
         ...(withBlocks ? { blocks: template.blocks } : {}),
         ...(template.source ?? {}),
+        ...(template.tags.length > 0 || template.collection ? { tags: template.tags, collection: template.collection } : {}),
       })
       .select('id')
       .maybeSingle();

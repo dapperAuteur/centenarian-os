@@ -87,3 +87,35 @@ test('tags and collections are cleaned; known groups sort in list order', () => 
   assert.equal(cleanCollection(' CES  pack '), 'CES pack');
   assert.deepEqual(['HIIT', 'EMOM', 'Zumba', 'Circuit'].sort(compareGroupNames), ['Circuit', 'EMOM', 'HIIT', 'Zumba']);
 });
+
+// ── Tags and collections in import files and spreadsheets (migration 241) ─────
+
+import { parseWorkoutImport, IMPORT_FORMAT } from '../../lib/workouts/import-format.ts';
+import { templateToImport } from '../../lib/workouts/export-format.ts';
+import { importFileToSheetRows, sheetToImportFile } from '../../lib/workouts/sheet-import.ts';
+
+test('an import file: the top collection groups every template that names none of its own', () => {
+  const parsed = parseWorkoutImport({
+    format: IMPORT_FORMAT,
+    collection: 'CES pack',
+    templates: [
+      { name: 'Knee Valgus', tags: 'knee, Knee, lower body', exercises: [{ name: 'Glute bridge' }] },
+      { name: 'Warm-up', collection: 'Warm-ups', tags: ['am'], exercises: [{ name: 'Cat cow' }] },
+    ],
+  });
+  assert.ok(parsed.ok);
+  if (!parsed.ok) return;
+  assert.deepEqual(parsed.value.templates.map((t) => [t.collection, t.tags]), [['CES pack', ['knee', 'lower body']], ['Warm-ups', ['am']]]);
+});
+
+test('export, spreadsheet and back keep tags and collection', () => {
+  const t = templateToImport({ name: 'Knee Valgus', tags: ['knee'], collection: 'CES pack', workout_template_exercises: [{ name: 'Glute bridge', sort_order: 0 }] }, 'Knee Valgus');
+  assert.deepEqual([t.tags, t.collection], [['knee'], 'CES pack']);
+  const rows = importFileToSheetRows({ format: IMPORT_FORMAT, templates: [t] });
+  const back = sheetToImportFile(rows);
+  assert.ok(back.ok);
+  if (!back.ok) return;
+  const parsed = parseWorkoutImport(back.file);
+  assert.ok(parsed.ok);
+  if (parsed.ok) assert.deepEqual([parsed.value.templates[0].collection, parsed.value.templates[0].tags], ['CES pack', ['knee']]);
+});

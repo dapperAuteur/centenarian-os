@@ -68,6 +68,9 @@ export function templateToImport(template: Rec, key: string): Rec {
   if (Array.isArray(template.purpose) && template.purpose.length > 0) out.purpose = template.purpose;
   const source = sourceToImport(template);
   if (source) out.source = source;
+  // Tags and collection (migration 241).
+  if (Array.isArray(template.tags) && template.tags.length > 0) out.tags = template.tags;
+  if (present(template.collection)) out.collection = template.collection;
   out.exercises = entries;
   return out;
 }
