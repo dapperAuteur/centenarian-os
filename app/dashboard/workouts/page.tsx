@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import ActivityLinkModal from '@/components/ui/ActivityLinkModal';
 import WorkoutTemplateForm from '@/components/workouts/WorkoutTemplateForm';
+import ExportWorkoutButtons from '@/components/workouts/ExportWorkoutButtons';
 import WorkoutLogForm from '@/components/workouts/WorkoutLogForm';
 import SuggestWorkoutEditModal from '@/components/workouts/SuggestWorkoutEditModal';
 import { useTrackPageView } from '@/lib/hooks/useTrackPageView';
@@ -623,6 +624,7 @@ export default function WorkoutsPage() {
                         <Trash2 className="w-3 h-3" /> Delete
                       </button>
                     </div>
+                    <ExportWorkoutButtons templateId={t.id} what={t.name} className="mt-3" />
                   </div>
                 )}
               </div>
