@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { ListChecks, Plus, Download, Upload, Search, Loader2, Copy, Trash2, Pencil, BookOpen, Check, ChevronDown, ChevronUp, Info } from 'lucide-react';
+import { ListChecks, Plus, Download, Upload, Search, Loader2, Copy, Trash2, Pencil, BookOpen, Check, ChevronDown, ChevronUp, Info, Dumbbell } from 'lucide-react';
 import { offlineFetch } from '@/lib/offline/offline-fetch';
 import ExerciseFormModal from '@/components/exercises/ExerciseFormModal';
 import { matchesExerciseSearch, rankExerciseMatches } from '@/lib/exercises/search';
@@ -244,6 +244,10 @@ export default function ExerciseLibraryPage() {
             className="px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-1.5">
             <Download className="w-4 h-4" /> Export
           </a>
+          <Link href="/dashboard/workouts"
+            className="min-h-11 px-3 py-2 bg-lime-50 text-lime-800 rounded-lg text-sm font-medium hover:bg-lime-100 flex items-center gap-1.5">
+            <Dumbbell className="w-4 h-4" aria-hidden="true" /> Workouts
+          </Link>
         </div>
       </header>
 

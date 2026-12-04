@@ -9,7 +9,7 @@ import Link from 'next/link';
 import {
   Plus, Play, Trash2, Edit3, Clock, Dumbbell, Copy,
   ChevronDown, ChevronUp, Upload, Download, Link2, Activity, MessageSquarePlus, ExternalLink, Pencil,
-  ListChecks, LineChart,
+  ListChecks, LineChart, BookOpen,
 } from 'lucide-react';
 import ActivityLinkModal from '@/components/ui/ActivityLinkModal';
 import WorkoutTemplateForm from '@/components/workouts/WorkoutTemplateForm';
@@ -339,6 +339,13 @@ export default function WorkoutsPage() {
             <Plus className="w-4 h-4" aria-hidden="true" />
             New Template
           </button>
+          <Link
+            href="/dashboard/exercises"
+            className="min-h-11 flex items-center gap-1.5 px-3 py-2 bg-fuchsia-50 text-fuchsia-700 rounded-xl text-sm font-medium hover:bg-fuchsia-100 transition"
+          >
+            <BookOpen className="w-4 h-4" aria-hidden="true" />
+            Exercises
+          </Link>
           <Link
             href="/dashboard/workouts/progress"
             className="min-h-11 flex items-center gap-1.5 px-3 py-2 bg-sky-50 text-sky-700 rounded-xl text-sm font-medium hover:bg-sky-100 transition"
