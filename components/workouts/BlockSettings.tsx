@@ -101,7 +101,7 @@ export default function BlockSettings({ block, letter, onChange, onRemove }: Pro
       </div>
       <p className="pl-8 text-xs text-gray-600">{KIND_HELP[block.kind]}</p>
       {fields.length > 0 && (
-        <div className="pl-8 grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <div className="pl-8 grid grid-cols-2 sm:grid-cols-4 gap-2 items-end">
           {fields.map((field) => (
             <div key={field}>
               <label htmlFor={`${id}-${field}`} className={LABEL}>{FIELD_LABELS[field]}</label>

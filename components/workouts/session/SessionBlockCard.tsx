@@ -117,7 +117,7 @@ export default function SessionBlockCard({
             disabled={busy}
             className="w-full min-h-11 rounded-xl bg-sky-600 text-white text-sm font-semibold hover:bg-sky-700 disabled:opacity-60 inline-flex items-center justify-center gap-2"
           >
-            <Check className="w-4 h-4" aria-hidden="true" /> {busy ? 'Saving...' : `Round ${state.round} done`}
+            <Check className="w-4 h-4" aria-hidden="true" /> {busy ? 'Saving...' : `Save round ${state.round}`}
           </button>
           <p className="text-xs text-gray-700">
             Saves a set of each exercise for this round, at last round&apos;s weight and reps or the plan&apos;s. When time runs out, log the reps of the unfinished round in its set rows.
