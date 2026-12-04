@@ -3,30 +3,28 @@
 //   Body { offset?: number, limit?: number }. The admin page
 //   (components/admin/HelpIngestCard.tsx) calls it batch by batch until
 //   next_offset is null. With no body, every article is done in one call.
-//   An article already stored with the same title, role and text is kept as
-//   it is, so only new and changed articles call Gemini. When Gemini answers
-//   429 (the free tier allows 100 embedding calls a minute), the call waits
-//   the delay Gemini gives and tries again. The last batch removes old
-//   versions and deleted articles. A run that stops part way loses nothing:
-//   run it again and it carries on.
+//   It runs the same code as the knowledge sync (syncHelpArticles in
+//   lib/admin/syncKnowledge.ts, lib/help/sync-help-articles.ts): an article
+//   already stored with the same title, role and text is kept as it is, so
+//   only new and changed articles call Gemini; calls are paced and a 429 or
+//   503 is retried with backoff (a per-day quota is not retried); a changed
+//   article is upserted on (title, app), so it replaces its row in place (the
+//   old insert was refused under UNIQUE (title, app) whenever the text changed
+//   but the title did not); a failed article keeps its old row. The batch that
+//   reaches the end of the list removes articles that no longer exist. A run
+//   that stops part way loses nothing: run it again and it carries on.
 // GET: how many of the current articles are in search, out of how many exist.
 // Admin-only. Uses Gemini gemini-embedding-001 (768-dim).
 //
 // help_articles is shared with Work.WitUS (rows with app = 'contractor'), so
-// every read and delete here is limited to app = 'centenarian'.
+// every read, write and delete here is limited to app = 'centenarian'.
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createServiceClient } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/server';
 import { HELP_ARTICLES } from '@/lib/help/articles';
-import {
-  articlesToEmbed,
-  currentCount,
-  retryDelayMs,
-  shortGeminiError,
-  staleRowIds,
-  type StoredRow,
-} from '@/lib/help/ingest-plan';
+import { currentCount, type StoredRow } from '@/lib/help/ingest-plan';
+import { syncHelpArticles } from '@/lib/admin/syncKnowledge';
 
 export const maxDuration = 300;
 
@@ -35,41 +33,6 @@ function getDb() {
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.SUPABASE_SERVICE_ROLE_KEY!,
   );
-}
-
-// gemini-embedding-001 outputs 3072 dims by default; pin to 768 to match schema
-const EMBEDDING_MODEL = 'gemini-embedding-001';
-const MAX_TRIES = 4;
-const MAX_WAIT_MS = 30_000;
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-async function getEmbedding(text: string): Promise<number[]> {
-  const apiKey = process.env.GOOGLE_GEMINI_API_KEY;
-  if (!apiKey) throw new Error('GOOGLE_GEMINI_API_KEY not set');
-
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${EMBEDDING_MODEL}:embedContent`;
-  for (let attempt = 1; ; attempt++) {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify({
-        content: { parts: [{ text }] },
-        outputDimensionality: 768,
-      }),
-    });
-
-    if (response.ok) {
-      const data = await response.json();
-      return data.embedding?.values ?? [];
-    }
-
-    const body = await response.text();
-    const retryable = response.status === 429 || response.status >= 500;
-    const daily = /per ?day|PerDay/i.test(body);
-    if (!retryable || daily || attempt >= MAX_TRIES) throw new Error(shortGeminiError(response.status, body));
-    await sleep(Math.min(retryDelayMs(body) ?? 2_000 * attempt, MAX_WAIT_MS) + 500);
-  }
 }
 
 const APP = 'centenarian';
@@ -116,68 +79,23 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: `offset ${offset} is past the last article (${total}).` }, { status: 400 });
   }
 
-  const db = getDb();
-  const before = await loadStored(db);
-  if (before.error) {
-    return NextResponse.json({ error: `Could not read the stored articles: ${before.error}` }, { status: 500 });
-  }
-
-  const batch = HELP_ARTICLES.slice(offset, offset + limit).map((a) => ({ ...a, role: a.role as string }));
-  const todo = articlesToEmbed(batch, before.rows);
-  const results: { title: string; ok: boolean; error?: string }[] = [];
-
-  for (const article of todo) {
-    const text = `${article.title}\n\n${article.content}`;
-    try {
-      const embedding = await getEmbedding(text);
-      if (!embedding.length) throw new Error('Gemini returned an empty embedding vector.');
-
-      // pgvector expects the array formatted as a bracketed string e.g. "[0.1,0.2,...]"
-      const { error } = await db.from('help_articles').insert({
-        title: article.title,
-        content: article.content,
-        role: article.role,
-        app: article.app ?? APP,
-        embedding: `[${embedding.join(',')}]`,
-      });
-      if (error) throw new Error(error.message);
-      results.push({ title: article.title, ok: true });
-    } catch (e) {
-      results.push({ title: article.title, ok: false, error: e instanceof Error ? e.message : 'Unknown' });
-    }
-  }
-
-  const failed = results.filter((r) => !r.ok);
-  const nextOffset = offset + limit < total ? offset + limit : null;
-
-  // After the last batch, remove old versions and deleted articles, but only
-  // when every article got in: a failed article keeps its old version so
-  // search still finds something for it.
-  let removed = 0;
-  if (nextOffset === null) {
-    const after = await loadStored(db);
-    if (!after.error) {
-      const currentArticles = HELP_ARTICLES.map((a) => ({ ...a, role: a.role as string }));
-      const failedTitles = new Set(failed.map((f) => f.title));
-      const stale = staleRowIds(currentArticles, after.rows).filter((id) => {
-        const row = after.rows.find((r) => r.id === id);
-        return !row || !failedTitles.has(row.title);
-      });
-      if (stale.length > 0) {
-        const { error } = await db.from('help_articles').delete().eq('app', APP).in('id', stale);
-        if (!error) removed = stale.length;
-      }
-    }
+  let result;
+  try {
+    result = await syncHelpArticles(batched ? { batch: { offset, limit } } : {});
+  } catch (e) {
+    // Only the first read of the stored rows throws; nothing was written.
+    return NextResponse.json({ error: e instanceof Error ? e.message : 'The ingest failed.' }, { status: 500 });
   }
 
   return NextResponse.json({
-    succeeded: results.filter((r) => r.ok).length,
-    unchanged: batch.length - todo.length,
-    removed,
-    failed: failed.length > 0 ? failed : undefined,
-    total,
-    done: Math.min(offset + limit, total),
-    next_offset: nextOffset,
+    succeeded: result.succeeded,
+    unchanged: result.skipped,
+    removed: result.removed,
+    failed: result.failedTitles.length > 0 ? result.failedTitles : undefined,
+    total: result.total,
+    done: result.done,
+    next_offset: result.nextOffset,
+    ...(result.removeError ? { remove_error: result.removeError } : {}),
   });
 }
 
