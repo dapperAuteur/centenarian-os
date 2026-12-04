@@ -63,7 +63,7 @@ export default function SharedTrainingPage() {
           <Users className="w-8 h-8 mx-auto text-gray-400" aria-hidden="true" />
           <p className="text-sm text-gray-800">No one shares their training with you yet.</p>
           <p className="text-xs text-gray-600">
-            When someone adds your email on their Share your training page (Workouts, then Share), they show up here.
+            When someone adds your email on their Share your training page (Workouts, then Share training), they show up here.
           </p>
         </div>
       )}

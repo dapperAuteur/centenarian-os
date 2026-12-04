@@ -660,7 +660,7 @@ export default function WorkoutsPage() {
             className="min-h-11 flex items-center gap-1.5 px-3 py-2 bg-sky-50 text-sky-700 rounded-xl text-sm font-medium hover:bg-sky-100 transition"
           >
             <UsersRound className="w-4 h-4" aria-hidden="true" />
-            Share
+            Share training
           </Link>
           <Link
             href="/dashboard/data/import/workouts"
