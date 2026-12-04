@@ -22,6 +22,7 @@ updated: 2026-12-04
 - Media tracking retired to Stream.WitUS: read-only list, no writes (410), CSV export that Stream.WitUS imports
 
 ## In progress
+- Bulk edit and delete for workouts, programs, exercises and equipment: Select, Select all shown or a whole group, Edit or Delete, with a summary of anything that failed (branch feat/bulk-edit-delete, waiting for merge)
 - Decomposition into one job per app (plan 49): Work.WitUS separation is partly done (plan 55)
 - Media to Stream.WitUS (plan 49, Stage 1): export in 500-row parts for Stream's import limit, no likes or shares on media, export link on the Data Hub (branch feat/media-retire-to-stream); then a production export and import hand check (witus task 146)
 - RideWitUS endpoints and events (plan 70, wave 1): tracked contract at docs/integrations/ridewitus-contract.md with shared signing test vectors; the calendar activity feed now goes through the outbox (retried when RideWitUS is down) and RideWitUS Sync now can re-send calendar events
