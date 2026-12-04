@@ -7,6 +7,7 @@ import { createClient as createServiceClient } from '@supabase/supabase-js';
 import { checkOwned, checkReferences, invalidReferenceMessage, ownedIds } from '@/lib/auth/ownership';
 import { referencedExerciseIds, syncChildRows, templateExerciseColumns } from '@/lib/workouts/exercise-rows';
 import { prepareTemplateBlocks } from '@/lib/workouts/blocks-server';
+import { prepareSource } from '@/lib/workouts/source-server';
 
 function getDb() {
   return createServiceClient(
@@ -40,6 +41,9 @@ export async function PATCH(
   // a real block, a block sets its exercises' planned sets, and its rows sit together.
   const prepared = await prepareTemplateBlocks(db, Array.isArray(body.exercises) ? body.blocks : undefined, Array.isArray(body.exercises) ? body.exercises : []);
   if (!prepared.ok) return NextResponse.json({ error: prepared.error, code: prepared.code }, { status: prepared.status });
+  // Where it comes from, with a link (migration 239); left alone when not sent.
+  const source = await prepareSource(db, body);
+  if (!source.ok) return NextResponse.json({ error: source.error, code: source.code }, { status: source.status });
   const exerciseList: unknown[] = prepared.exercises;
   const idsOf = (key: 'exercise_id' | 'equipment_id') =>
     exerciseList.map((ex) => (ex && typeof ex === 'object' ? (ex as Record<string, unknown>)[key] : null));
@@ -60,6 +64,7 @@ export async function PATCH(
     if (key in body) updates[key] = body[key];
   }
   if (prepared.blocks !== undefined) updates.blocks = prepared.blocks;
+  Object.assign(updates, source.columns);
 
   if (Object.keys(updates).length > 0) {
     const { error } = await db

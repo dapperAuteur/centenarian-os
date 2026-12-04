@@ -11,6 +11,7 @@ import { checkOwned, ownedIds, isUuid } from '@/lib/auth/ownership';
 import { insertChildRows, logExerciseColumns, referencedExerciseIds } from './exercise-rows';
 import { ownedProgramDay } from './program-server';
 import { storedBlocks } from './blocks-server';
+import { loadTemplateSource, type TemplateSource } from './source-server';
 import { rollupSets, type WeightUnit } from './prescription';
 import {
   exerciseHistory,
@@ -362,6 +363,8 @@ export interface SessionView {
   /** The suggested-next percent: the program's when the workout is a program day, else 10. */
   progression_percent: number;
   exercises: SessionExercise[];
+  /** Where the workout's template comes from, with a link (migration 239), or null. */
+  source: TemplateSource | null;
 }
 
 /** One workout with its exercises, their sets, and what was done last time. */
@@ -420,7 +423,10 @@ export async function loadSession(db: SupabaseClient, userId: string, logId: str
     if (last) lastByRow.set(row.id as string, last);
   }
 
-  const unit = await loadWeightUnit(db, userId);
+  const [unit, source] = await Promise.all([
+    loadWeightUnit(db, userId),
+    loadTemplateSource(db, userId, (log as Row).template_id),
+  ]);
   let progressionPercent = 10;
   const programDayId = (log as Row).program_day_id;
   if (isUuid(programDayId)) {
@@ -439,6 +445,7 @@ export async function loadSession(db: SupabaseClient, userId: string, logId: str
       log: log as Row,
       unit,
       progression_percent: progressionPercent,
+      source,
       exercises: rows.map((row) => {
         const planRow = isUuid(row.template_exercise_id) ? plan.get(row.template_exercise_id) : undefined;
         return {
@@ -479,7 +486,7 @@ export interface PreviewExercise {
 }
 
 export interface WorkoutPreview {
-  template: { id: string; name: string; description: string | null; blocks: unknown };
+  template: { id: string; name: string; description: string | null; blocks: unknown; source_label: string | null; source_url: string | null };
   unit: WeightUnit;
   progression_percent: number;
   exercises: PreviewExercise[];
@@ -541,6 +548,8 @@ export async function loadWorkoutPreview(db: SupabaseClient, userId: string, tem
         name: String(template.name ?? ''),
         description: (template.description as string | null) ?? null,
         blocks: storedBlocks(template),
+        source_label: (template.source_label as string | null | undefined) ?? null,
+        source_url: (template.source_url as string | null | undefined) ?? null,
       },
       unit,
       progression_percent: progressionPercent,

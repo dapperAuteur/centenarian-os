@@ -45,6 +45,8 @@ export async function POST(
       use_count: 0,
       // Blocks (migration 238) come with the copy, when the template has them.
       ...(Array.isArray(original.blocks) ? { blocks: original.blocks } : {}),
+      // Where it comes from (migration 239) travels with the copy.
+      ...(original.source_url !== undefined ? { source_label: original.source_label ?? null, source_url: original.source_url ?? null } : {}),
     })
     .select()
     .single();

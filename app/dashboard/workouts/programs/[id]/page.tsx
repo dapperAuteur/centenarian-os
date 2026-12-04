@@ -14,6 +14,7 @@ import { todayLocal } from '@/lib/dates/local';
 import { useTrackPageView } from '@/lib/hooks/useTrackPageView';
 import ExportWorkoutButtons from '@/components/workouts/ExportWorkoutButtons';
 import WorkoutPreview from '@/components/workouts/WorkoutPreview';
+import SourceLink from '@/components/workouts/SourceLink';
 
 type DayStatus = 'done' | 'in_progress' | 'not_started';
 
@@ -37,6 +38,8 @@ interface Program {
   name: string;
   description: string | null;
   source_note: string | null;
+  source_label?: string | null;
+  source_url?: string | null;
   progression_percent: number;
   days: ProgramDay[];
   next_day_id: string | null;
@@ -197,6 +200,7 @@ export default function ProgramPage() {
       </div>
 
       {program.description && <p className="text-sm text-gray-700 whitespace-pre-line">{program.description}</p>}
+      <SourceLink label={program.source_label} url={program.source_url} programId={program.id} placement="program" className="text-sm" />
 
       {actionError && (
         <p role="alert" className="text-sm text-red-800 bg-red-50 border border-red-200 rounded-xl px-4 py-3">{actionError}</p>

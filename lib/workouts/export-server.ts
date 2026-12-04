@@ -6,7 +6,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isUuid } from '@/lib/auth/ownership';
 import { IMPORT_FORMAT } from './import-format';
-import { fileSlug, templateToImport, uniqueNames } from './export-format';
+import { fileSlug, sourceToImport, templateToImport, uniqueNames } from './export-format';
 import type { Outcome } from './session-server';
 
 type Row = Record<string, unknown>;
@@ -45,7 +45,8 @@ export async function exportWorkouts(
     if (!isUuid(target.program)) return fail(404, 'That program was not found.');
     const { data: program, error } = await db
       .from('workout_programs')
-      .select('id, name, description, source_note, progression_percent')
+      // '*' so the source columns (migration 239) come along once they exist.
+      .select('*')
       .eq('id', target.program)
       .eq('user_id', userId)
       .maybeSingle();
@@ -75,6 +76,7 @@ export async function exportWorkouts(
         name: p.name,
         ...(p.description ? { description: p.description } : {}),
         ...(p.source_note ? { source_note: p.source_note } : {}),
+        ...(sourceToImport(p) ? { source: sourceToImport(p) } : {}),
         progression_percent: Number(p.progression_percent ?? 10),
         days: days
           .filter((d) => keyOf.has(d.template_id as string))

@@ -9,6 +9,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Loader2 } from 'lucide-react';
+import SourceLink from './SourceLink';
 import { blockSummary, cleanBlocks, groupForDisplay } from '@/lib/workouts/blocks';
 import { formatSetsLine } from '@/lib/workouts/format';
 import { planLine, todayTarget } from '@/lib/workouts/today-target';
@@ -36,7 +37,7 @@ interface PreviewExercise {
 }
 
 interface Preview {
-  template: { id: string; name: string; description: string | null; blocks: unknown };
+  template: { id: string; name: string; description: string | null; blocks: unknown; source_label?: string | null; source_url?: string | null };
   unit: WeightUnit;
   progression_percent: number;
   exercises: PreviewExercise[];
@@ -132,6 +133,12 @@ export default function WorkoutPreview({ templateId, showDescription = false }: 
       {showDescription && preview.template.description && (
         <p className="text-sm text-gray-700 whitespace-pre-line">{preview.template.description}</p>
       )}
+      <SourceLink
+        label={preview.template.source_label}
+        url={preview.template.source_url}
+        templateId={preview.template.id}
+        placement="preview"
+      />
       <ol className="space-y-2" aria-label={`Exercises in ${preview.template.name}`}>
         {items.map((item) =>
           item.type === 'single' ? (

@@ -22,6 +22,7 @@ import { afterSet, cleanBlocks, groupForDisplay, timerSteps, type DisplayItem } 
 import { autoAdvanceOn, setAutoAdvance as saveAutoAdvance } from '@/lib/workouts/beeper';
 import type { SetKind } from '@/lib/workouts/session-shape';
 import type { SaveResult, SessionExerciseView, SessionView, SetEntry, SetView } from '@/components/workouts/session/types';
+import SourceLink from '@/components/workouts/SourceLink';
 
 type PageState =
   | { status: 'loading' }
@@ -404,6 +405,14 @@ export default function WorkoutSessionPage() {
               {finished ? ', finished' : elapsed != null ? `, ${elapsed} min so far` : ''}
               {setsPlanned > 0 ? `, ${setsDone} of ${setsPlanned} sets done` : ''}
             </p>
+            {state.session.source && (
+              <SourceLink
+                label={state.session.source.source_label}
+                url={state.session.source.source_url}
+                templateId={state.session.source.template_id}
+                placement="session"
+              />
+            )}
           </div>
         </div>
 
