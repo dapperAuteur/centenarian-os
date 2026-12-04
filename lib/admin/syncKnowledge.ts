@@ -4,7 +4,8 @@
 
 import { createClient } from '@supabase/supabase-js';
 import { HELP_ARTICLES } from '@/lib/help/articles';
-import { syncHelpArticlesWith } from '@/lib/help/sync-help-articles';
+import { retryDelayMs } from '@/lib/help/ingest-plan';
+import { EmbedError, syncHelpArticlesWith, type HelpArticlesDb, type SyncHelpResult } from '@/lib/help/sync-help-articles';
 
 const EMBEDDING_MODEL = 'gemini-embedding-001';
 
@@ -15,6 +16,20 @@ function getDb() {
   );
 }
 
+/** Milliseconds from a Retry-After header: delay-seconds or an HTTP date. Undefined when absent or unreadable. */
+function retryAfterHeaderMs(value: string | null): number | undefined {
+  if (!value) return undefined;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000);
+  const date = Date.parse(value);
+  return Number.isNaN(date) ? undefined : Math.max(0, date - Date.now());
+}
+
+/**
+ * One Gemini embedContent call. Throws EmbedError with the HTTP status and the wait the API asked
+ * for (Retry-After header, else Gemini's retryDelay in the body) so the caller can retry 429/503.
+ * A 429 for a per-day quota is marked not retryable: waiting seconds will not clear it.
+ */
 async function getEmbedding(text: string): Promise<number[]> {
   const apiKey = process.env.GOOGLE_GEMINI_API_KEY;
   if (!apiKey) throw new Error('GOOGLE_GEMINI_API_KEY not set');
@@ -30,27 +45,64 @@ async function getEmbedding(text: string): Promise<number[]> {
   });
 
   if (!response.ok) {
-    const err = await response.text();
-    throw new Error(`Gemini embedding error: ${err}`);
+    const body = await response.text();
+    const daily = response.status === 429 && /per ?day|PerDay/i.test(body);
+    throw new EmbedError(`Gemini embedding error ${response.status}: ${body.slice(0, 300)}`, {
+      status: response.status,
+      retryAfterMs: retryAfterHeaderMs(response.headers.get('retry-after')) ?? retryDelayMs(body) ?? undefined,
+      ...(daily ? { retryable: false } : {}),
+    });
   }
 
   const data = await response.json();
   return data.embedding?.values ?? [];
 }
 
+/** A positive number from an env var, else undefined (the sync's own default applies). */
+function envNumber(name: string): number | undefined {
+  const n = Number(process.env[name]);
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+}
+
+export type HelpSyncSummary = SyncHelpResult | (Pick<SyncHelpResult, 'succeeded' | 'failed'> & { error: string });
+
 export interface SyncResult {
-  helpArticles: { succeeded: number; failed: number };
+  helpArticles: HelpSyncSummary;
   courses: { processed: number; errors: number };
   timestamp: string;
 }
 
 /**
- * Re-embed CentenarianOS's help articles into help_articles. help_articles is shared with
- * Work.WitUS, so only rows with app = 'centenarian' are deleted and re-inserted
- * (lib/help/sync-help-articles.ts; witus task 166).
+ * Re-embed CentenarianOS's new and changed help articles into help_articles. help_articles is
+ * shared with Work.WitUS, so only rows with app = 'centenarian' are written or deleted, and an
+ * article whose embedding fails keeps its old row (lib/help/sync-help-articles.ts; witus task 166).
+ * Pace: HELP_SYNC_MIN_INTERVAL_MS (gap between call starts) and HELP_SYNC_CONCURRENCY, both
+ * optional; set them from the Gemini project's quota page, not from a guess.
  */
-export async function syncHelpArticles(): Promise<{ succeeded: number; failed: number }> {
-  return syncHelpArticlesWith({ db: getDb(), embed: getEmbedding, articles: HELP_ARTICLES });
+export async function syncHelpArticles(): Promise<SyncHelpResult> {
+  const result = await syncHelpArticlesWith({
+    // Cast: supabase-js's select-string generics are too deep for tsc to match against the narrow
+    // interface (TS2589). The calls used are select/eq/is, upsert(onConflict), delete/eq/in.
+    db: getDb() as unknown as HelpArticlesDb,
+    embed: getEmbedding,
+    articles: HELP_ARTICLES,
+    options: {
+      minIntervalMs: envNumber('HELP_SYNC_MIN_INTERVAL_MS'),
+      concurrency: envNumber('HELP_SYNC_CONCURRENCY'),
+    },
+  });
+  const log = result.failed > 0 || result.removeError || result.duplicateTitles.length > 0 ? console.warn : console.log;
+  log('[knowledge] help sync', {
+    succeeded: result.succeeded,
+    failed: result.failed,
+    skipped: result.skipped,
+    removed: result.removed,
+    total: result.total,
+    failedTitles: result.failedTitles,
+    duplicateTitles: result.duplicateTitles,
+    removeError: result.removeError,
+  });
+  return result;
 }
 
 /** Regenerate embeddings for all published CYOA courses. */
@@ -115,9 +167,14 @@ export async function syncAllKnowledge(): Promise<SyncResult> {
     syncCourseEmbeddings(),
   ]);
 
-  const helpArticles = helpResult.status === 'fulfilled'
+  if (helpResult.status === 'rejected') console.error('[knowledge] help sync failed:', helpResult.reason);
+  const helpArticles: HelpSyncSummary = helpResult.status === 'fulfilled'
     ? helpResult.value
-    : { succeeded: 0, failed: HELP_ARTICLES.length };
+    : {
+        succeeded: 0,
+        failed: HELP_ARTICLES.length,
+        error: helpResult.reason instanceof Error ? helpResult.reason.message : String(helpResult.reason),
+      };
 
   const courses = courseResult.status === 'fulfilled'
     ? courseResult.value

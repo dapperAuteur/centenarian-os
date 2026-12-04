@@ -921,7 +921,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
   },
   {
     role: 'all',
-    title: 'How to tag items with Life Categories',
+    title: 'How to add or remove a life area on one item',
     content: `Look for the Life areas section on any item detail page or edit modal. It shows the item's life areas as chips; + Tag opens the same category picker used everywhere, showing life areas only, and × removes a tag you added. On a transaction, the life area that comes from its budget category is marked "from <category>" and has no ×: change the category to change it. You can also batch-tag items from the Categories dashboard (/dashboard/categories) by viewing uncategorized items.`,
   },
   {
