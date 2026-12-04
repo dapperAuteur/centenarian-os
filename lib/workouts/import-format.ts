@@ -12,17 +12,27 @@
 //             "rest_sec_min": 120, "rest_sec_max": 180, "warmup_sets_min": 1, "warmup_sets_max": 2,
 //             "rpe_early_min": 8, "rpe_early_max": 9, "rpe_last_min": 10, "rpe_last_max": 10,
 //             "last_set_technique": "failure", "substitutions": ["Incline Machine Press"],
-//             "notes": "Pause at the bottom" } ] } ],
+//             "notes": "Pause at the bottom" },
+//           { "kind": "circuit", "label": "Finisher", "rounds": 3,
+//             "rest_between_exercises_sec": 30, "rest_between_rounds_sec": 120,
+//             "exercises": [ { "name": "Push-up", "reps": 12 }, { "name": "Plank", "is_timed": true, "duration_sec": 45 } ] }
+//         ] } ],
 //     "programs": [
 //       { "name": "My 12-week program", "description": "...",
 //         "days": [ { "week": 1, "day": 1, "label": "Upper", "block": "Foundation",
 //                     "template": "upper-a", "rest_day_after": false } ] } ]
 //   }
 //
+// An entry of a template's "exercises" that has its own "exercises" list is a
+// block (plan 75): kind is straight, superset, circuit, intervals, emom or
+// amrap, with that kind's settings (lib/workouts/blocks.ts). Its exercises are
+// done together; the block decides their sets where it has rounds.
+//
 // Pure: no database. Relative imports keep their ".ts" extension so this file
 // loads under `node --test --experimental-strip-types`.
 
 import { isLastSetTechnique } from './prescription.ts';
+import { BLOCK_KINDS, applyBlockSets, cleanBlock, isBlockKind, type WorkoutBlock } from './blocks.ts';
 
 export const IMPORT_FORMAT = 'centenarianos-workouts/1';
 export const IMPORT_LIMITS = { templates: 300, exercisesPerTemplate: 40, programs: 10, daysPerProgram: 400, substitutions: 4 } as const;
@@ -56,6 +66,8 @@ export interface ImportExercise {
   superset_group: number | null;
   tempo: string | null;
   phase: 'warmup' | 'working' | 'cooldown' | null;
+  /** The block it belongs to, a key of the template's blocks, or null. */
+  block_key: string | null;
 }
 
 export interface ImportTemplate {
@@ -64,6 +76,8 @@ export interface ImportTemplate {
   description: string | null;
   purpose: string[];
   exercises: ImportExercise[];
+  /** Supersets, circuits, intervals, EMOM and AMRAP (plan 75). Empty when the template has none. */
+  blocks: WorkoutBlock[];
 }
 
 export interface ImportProgramDay {
@@ -173,6 +187,7 @@ function parseExercise(raw: unknown, where: string, errors: string[]): ImportExe
     superset_group: field('superset_group', 1, 50),
     tempo: text(raw.tempo, 20),
     phase: phase && PHASES.has(phase) ? (phase as ImportExercise['phase']) : null,
+    block_key: null,
   };
   for (const [low, high] of [['reps_min', 'reps_max'], ['rest_sec_min', 'rest_sec_max'], ['warmup_sets_min', 'warmup_sets_max'], ['rpe_early_min', 'rpe_early_max'], ['rpe_last_min', 'rpe_last_max']] as const) {
     const a = ex[low];
@@ -216,19 +231,39 @@ export function parseWorkoutImport(input: unknown): ImportParse {
     }
     if (keys.has(key)) errors.push(`${where} (${name}): the key "${key}" is used twice.`);
     keys.add(key);
-    const rawExercises = Array.isArray(raw.exercises) ? raw.exercises : [];
-    if (rawExercises.length === 0) errors.push(`${where} (${name}) has no exercises.`);
-    if (rawExercises.length > IMPORT_LIMITS.exercisesPerTemplate) {
+    const rawEntries = Array.isArray(raw.exercises) ? raw.exercises : [];
+    // An entry with its own "exercises" list is a block; the rest are exercises.
+    const blocks: WorkoutBlock[] = [];
+    const parsed: ImportExercise[] = [];
+    rawEntries.forEach((entry, j) => {
+      if (isRec(entry) && Array.isArray(entry.exercises)) {
+        const blockWhere = `${where} (${name}), block ${blocks.length + 1}`;
+        if (entry.kind !== undefined && !isBlockKind(entry.kind)) {
+          errors.push(`${blockWhere}: kind "${String(entry.kind)}" is not one of ${BLOCK_KINDS.join(', ')}.`);
+        }
+        const block = cleanBlock({ ...entry, key: `b${blocks.length + 1}` });
+        if (!block) return;
+        if (entry.exercises.length === 0) errors.push(`${blockWhere} has no exercises.`);
+        blocks.push(block);
+        entry.exercises.forEach((e, k) => {
+          const ex = parseExercise(e, `${blockWhere}, exercise ${k + 1}`, errors);
+          if (ex) parsed.push({ ...ex, block_key: block.key });
+        });
+        return;
+      }
+      const ex = parseExercise(entry, `${where} (${name}), exercise ${j + 1}`, errors);
+      if (ex) parsed.push(ex);
+    });
+    if (rawEntries.length === 0) errors.push(`${where} (${name}) has no exercises.`);
+    if (parsed.length > IMPORT_LIMITS.exercisesPerTemplate) {
       errors.push(`${where} (${name}): at most ${IMPORT_LIMITS.exercisesPerTemplate} exercises.`);
     }
-    const exercises = rawExercises
-      .slice(0, IMPORT_LIMITS.exercisesPerTemplate)
-      .map((e, j) => parseExercise(e, `${where} (${name}), exercise ${j + 1}`, errors))
-      .filter((e): e is ImportExercise => e !== null);
+    // A block with rounds decides its exercises' sets.
+    const exercises = applyBlockSets(parsed.slice(0, IMPORT_LIMITS.exercisesPerTemplate), blocks);
     const purpose = Array.isArray(raw.purpose)
       ? raw.purpose.map((p) => text(p, 40)).filter((p): p is string => !!p).slice(0, 10)
       : [];
-    templates.push({ key, name, description: text(raw.description, 2000), purpose, exercises });
+    templates.push({ key, name, description: text(raw.description, 2000), purpose, exercises, blocks });
   });
 
   const programs: ImportProgram[] = [];

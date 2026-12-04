@@ -176,6 +176,17 @@ function sharedColumns(ex: any, refs: ExerciseRefs): Input {
   };
 }
 
+/**
+ * The block_key column (migration 238), only when the caller sent one: a row
+ * saved without it keeps its block, and forms that do not know about blocks
+ * keep working before the migration is applied. The caller checks that the
+ * key names one of the template's blocks (lib/workouts/blocks-server.ts).
+ */
+function blockKeyColumn(row: Input): Input {
+  if (row.block_key === undefined) return {};
+  return { block_key: typeof row.block_key === 'string' && row.block_key.trim() ? row.block_key.trim().slice(0, 24) : null };
+}
+
 /** Columns for one workout_template_exercises row (no template_id, no sort_order). */
 export function templateExerciseColumns(ex: unknown, refs: ExerciseRefs): Input {
   const row = asRecord(ex);
@@ -184,6 +195,7 @@ export function templateExerciseColumns(ex: unknown, refs: ExerciseRefs): Input 
     sets: row.sets ?? null,
     reps: row.reps ?? null,
     ...prescriptionColumns(row, refs),
+    ...blockKeyColumn(row),
   };
 }
 
@@ -197,6 +209,7 @@ export function logExerciseColumns(ex: unknown, refs: ExerciseRefs): Input {
     side: row.side || null,
     feeling: row.feeling ? Number(row.feeling) : null,
     ...prescriptionColumns(row, refs),
+    ...blockKeyColumn(row),
   };
   if (row.sets_planned !== undefined) columns.sets_planned = wholeNumber(row.sets_planned);
   if (row.substituted_for !== undefined) {

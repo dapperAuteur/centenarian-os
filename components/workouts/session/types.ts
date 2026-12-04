@@ -48,6 +48,10 @@ export interface SessionExerciseView {
   is_bodyweight: boolean;
   is_timed: boolean;
   per_side: boolean;
+  /** Planned seconds for a timed exercise. */
+  duration_sec?: number | null;
+  /** The block it belongs to (migration 238), or null. */
+  block_key?: string | null;
   target_weight_lbs: number | null;
   exercises: { video_url: string | null; media_url: string | null; instructions: string | null; form_cues: string | null } | null;
   sets: SetView[];
@@ -63,6 +67,8 @@ export interface SessionLogView {
   duration_min?: number | null;
   notes: string | null;
   overall_feeling: number | null;
+  /** The template's blocks, copied when the workout started (migration 238). */
+  blocks?: unknown;
 }
 
 export interface SessionView {

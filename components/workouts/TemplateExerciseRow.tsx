@@ -34,6 +34,8 @@ export interface TemplateExercise extends PrescriptionValues {
   is_bodyweight?: boolean;
   is_timed?: boolean;
   per_side?: boolean;
+  /** The block it belongs to (migration 238), or null for straight sets on its own. */
+  block_key?: string | null;
 }
 
 interface Props {
@@ -43,13 +45,21 @@ interface Props {
   equipment?: { id: string; name: string }[];
   /** Show the set-by-set plan fields. Off until the database has their columns (migration 235). */
   showPlan?: boolean;
+  /** "A1": where the row sits in the workout. */
+  label?: string;
+  /** Set when the row's block decides its sets ("3 rounds"): the Sets box shows this instead. */
+  setsFromBlock?: string | null;
+  /** Shown above the name: the block picker and move buttons, from the form. */
+  toolbar?: React.ReactNode;
+  /** Blocks replace the old Circuit and Superset flags: hide those two once blocks can be saved. */
+  hideGroupFlags?: boolean;
 }
 
 const LABEL = 'block text-xs font-medium text-gray-700 mb-1';
 const INPUT = 'w-full min-h-11 px-2 border border-gray-300 rounded-lg text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-sky-500';
 const readInt = (text: string): number | null => (text === '' ? null : parseInt(text, 10));
 
-export default function TemplateExerciseRow({ exercise, onChange, onRemove, equipment, showPlan = false }: Props) {
+export default function TemplateExerciseRow({ exercise, onChange, onRemove, equipment, showPlan = false, label, setsFromBlock, toolbar, hideGroupFlags = false }: Props) {
   const rowId = useId();
   const [showAdvanced, setShowAdvanced] = useState(false);
   // A row that already has a plan opens with it showing.
@@ -86,13 +96,18 @@ export default function TemplateExerciseRow({ exercise, onChange, onRemove, equi
     { key: 'is_superset', label: 'Superset' },
     { key: 'is_balance', label: 'Balance' },
     { key: 'is_unilateral', label: 'Unilateral' },
-  ];
+  ].filter((flag) => !hideGroupFlags || (flag.key !== 'is_circuit' && flag.key !== 'is_superset')) as { key: keyof TemplateExercise; label: string }[];
 
   return (
-    <div className="border border-gray-200 rounded-lg p-3 space-y-3" role="group" aria-label={exercise.name || 'Exercise'}>
+    <div className="border border-gray-200 rounded-lg p-3 space-y-3 bg-white" role="group" aria-label={`${label ? `${label} ` : ''}${exercise.name || 'Exercise'}`}>
+      {toolbar}
       {/* Exercise name, options, remove */}
       <div className="flex items-start gap-2">
-        <GripVertical className="w-4 h-4 text-gray-300 mt-3.5 shrink-0" aria-hidden="true" />
+        {label ? (
+          <span className="mt-3 w-7 shrink-0 text-xs font-bold text-fuchsia-700" aria-hidden="true">{label}</span>
+        ) : (
+          <GripVertical className="w-4 h-4 text-gray-300 mt-3.5 shrink-0" aria-hidden="true" />
+        )}
         <div className="flex-1 min-w-0">
           <ExercisePicker
             value={exercise.name}
@@ -127,12 +142,19 @@ export default function TemplateExerciseRow({ exercise, onChange, onRemove, equi
 
       {/* Sets, reps, weight, rest: with visible labels */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pl-6">
-        <div>
-          <label htmlFor={`${rowId}-sets`} className={LABEL}>Sets</label>
-          <input id={`${rowId}-sets`} type="number" inputMode="numeric" min={0} value={exercise.sets ?? ''}
-            onChange={(e) => set('sets', readInt(e.target.value))}
-            className={INPUT} />
-        </div>
+        {setsFromBlock ? (
+          <div>
+            <span className={LABEL}>Sets</span>
+            <p className="min-h-11 flex items-center text-sm text-gray-700">{setsFromBlock}</p>
+          </div>
+        ) : (
+          <div>
+            <label htmlFor={`${rowId}-sets`} className={LABEL}>Sets</label>
+            <input id={`${rowId}-sets`} type="number" inputMode="numeric" min={0} value={exercise.sets ?? ''}
+              onChange={(e) => set('sets', readInt(e.target.value))}
+              className={INPUT} />
+          </div>
+        )}
 
         {exercise.is_timed ? (
           <div>

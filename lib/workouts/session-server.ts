@@ -10,6 +10,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { checkOwned, ownedIds, isUuid } from '@/lib/auth/ownership';
 import { insertChildRows, logExerciseColumns, referencedExerciseIds } from './exercise-rows';
 import { ownedProgramDay } from './program-server';
+import { storedBlocks } from './blocks-server';
 import { rollupSets, type WeightUnit } from './prescription';
 import {
   exerciseHistory,
@@ -100,7 +101,8 @@ export async function startSession(
     if (!allowed.allowed) return fail(404, 'That workout template was not found.');
     const { data, error } = await db
       .from('workout_templates')
-      .select('id, user_id, name, purpose, use_count, workout_template_exercises(*)')
+      // '*' so the blocks column (migration 238) comes along once it exists.
+      .select('*, workout_template_exercises(*)')
       .eq('id', input.template_id as string)
       .maybeSingle();
     if (error) return fail(500, 'Could not start the workout');
@@ -118,6 +120,7 @@ export async function startSession(
     .slice()
     .sort((a, b) => Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0));
   const inputs = templateRows.map(templateRowToLogInput);
+  const templateBlocks = storedBlocks(template);
 
   // A public template can hold its author's exercise and equipment ids. Each is
   // kept only when this user may reference it, as when logging a workout.
@@ -137,6 +140,8 @@ export async function startSession(
       started_at: new Date().toISOString(),
       purpose: Array.isArray(template?.purpose) ? template.purpose : [],
       ...(day ? { program_day_id: day.id } : {}),
+      // The template's blocks, copied so later edits to the template leave this workout as it was.
+      ...(templateBlocks.length > 0 ? { blocks: templateBlocks } : {}),
     })
     .select('id')
     .maybeSingle();

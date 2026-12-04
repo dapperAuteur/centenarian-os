@@ -155,6 +155,8 @@ export function templateRowToLogInput(templateRow: unknown): Input {
     weight_lbs: null,
     ...prescription,
     sets_planned: row.sets ?? null,
+    // The block it belongs to (migration 238); the log copies the template's blocks.
+    ...(row.block_key !== undefined ? { block_key: row.block_key ?? null } : {}),
   };
 }
 
