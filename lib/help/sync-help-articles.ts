@@ -15,6 +15,8 @@
 //   3. Upsert each embedded article on (title, app) (UNIQUE help_articles_title_app_key, migration
 //      131). Nothing is deleted first, so an article whose embedding failed keeps its old row.
 //   4. Delete only CentOS rows whose title is no longer an article.
+// The admin help ingest route calls the same function, batch by batch (SyncHelpDeps.batch), so a
+// changed article is upserted in place there too instead of inserted beside its old row.
 // The old sync deleted every CentOS row first and then embedded one call at a time with no retry;
 // a rate-limited run left about half the articles (91 of 182 on 2026-12-04).
 //
@@ -102,6 +104,13 @@ export interface SyncHelpDeps {
   embed: (text: string) => Promise<number[]>;
   articles: readonly SyncableArticle[];
   options?: SyncHelpOptions;
+  /**
+   * Only check this slice of the article list (after other apps' articles and repeated titles are
+   * dropped). The admin help ingest (app/api/admin/help/ingest/route.ts) runs in batches so no
+   * request nears the function time limit. Deleted articles are removed only by the batch that
+   * reaches the end of the list. Unset means the whole list in one run.
+   */
+  batch?: { offset: number; limit: number };
 }
 
 export interface SyncHelpResult {
@@ -115,6 +124,10 @@ export interface SyncHelpResult {
   removed: number;
   /** Total CentOS articles in the list (unique titles). */
   total: number;
+  /** Articles checked so far: the end of this batch, or total when there is no batch. */
+  done: number;
+  /** Where the next batch starts, or null when this run reached the end of the list. */
+  nextOffset: number | null;
   failedTitles: { title: string; error: string }[];
   /** Titles that appear more than once in the article list; only the first copy is written (UNIQUE (title, app)). */
   duplicateTitles: string[];
@@ -125,7 +138,7 @@ export interface SyncHelpResult {
 const realSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** Upsert CentOS's changed help articles and remove deleted ones. Never touches other apps' rows. */
-export async function syncHelpArticlesWith({ db, embed, articles, options = {} }: SyncHelpDeps): Promise<SyncHelpResult> {
+export async function syncHelpArticlesWith({ db, embed, articles, options = {}, batch }: SyncHelpDeps): Promise<SyncHelpResult> {
   const concurrency = Math.max(1, Math.floor(options.concurrency ?? 1));
   const minIntervalMs = Math.max(0, options.minIntervalMs ?? 1000);
   const maxAttempts = Math.max(1, Math.floor(options.maxAttempts ?? 5));
@@ -157,7 +170,11 @@ export async function syncHelpArticlesWith({ db, embed, articles, options = {} }
   const ready = new Set(
     (stored.data ?? []).filter((r) => !missing.has(r.id)).map((r) => `${r.title}\u0000${r.role}\u0000${r.content}`),
   );
-  const todo = own.filter((a) => !ready.has(`${a.title}\u0000${a.role}\u0000${a.content}`));
+  const offset = batch ? Math.max(0, Math.floor(batch.offset) || 0) : 0;
+  const end = batch ? Math.min(own.length, offset + Math.max(1, Math.floor(batch.limit) || 1)) : own.length;
+  const slice = own.slice(offset, end);
+  const nextOffset = end < own.length ? end : null;
+  const todo = slice.filter((a) => !ready.has(`${a.title}\u0000${a.role}\u0000${a.content}`));
 
   // 2 and 3. Embed with pacing and retry; upsert each success. A failure writes nothing.
   // One gate for all workers: each call waits for the previous start plus minIntervalMs, measured
@@ -218,11 +235,14 @@ export async function syncHelpArticlesWith({ db, embed, articles, options = {} }
   await Promise.all(Array.from({ length: Math.min(concurrency, todo.length) }, worker));
 
   // 4. Remove rows for articles that no longer exist. Rows of current articles are never deleted
-  // here, whether their re-embed worked or not. An empty article list deletes nothing.
+  // here, whether their re-embed worked or not. An empty article list deletes nothing, and in a
+  // batched run only the batch that reaches the end of the list removes anything.
   let removed = 0;
   let removeError: string | undefined;
   const current = new Set(own.map((a) => a.title));
-  const stale = own.length === 0 ? [] : (stored.data ?? []).filter((r) => !current.has(r.title)).map((r) => r.id);
+  const stale = own.length === 0 || nextOffset !== null
+    ? []
+    : (stored.data ?? []).filter((r) => !current.has(r.title)).map((r) => r.id);
   if (stale.length > 0) {
     const { error } = await table().delete().eq('app', CENTOS_HELP_APP).in('id', stale);
     if (error) removeError = error.message;
@@ -232,9 +252,11 @@ export async function syncHelpArticlesWith({ db, embed, articles, options = {} }
   return {
     succeeded,
     failed: failedTitles.length,
-    skipped: own.length - todo.length,
+    skipped: slice.length - todo.length,
     removed,
     total: own.length,
+    done: end,
+    nextOffset,
     failedTitles,
     duplicateTitles,
     ...(removeError ? { removeError } : {}),
