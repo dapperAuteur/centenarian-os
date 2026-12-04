@@ -25,9 +25,11 @@ updated: 2026-12-04
 - Media to Stream.WitUS (plan 49, Stage 1): export in 500-row parts for Stream's import limit, no likes or shares on media, export link on the Data Hub (branch feat/media-retire-to-stream); then a production export and import hand check (witus task 146)
 - RideWitUS endpoints and events (plan 70, wave 1): tracked contract at docs/integrations/ridewitus-contract.md with shared signing test vectors; the calendar activity feed now goes through the outbox (retried when RideWitUS is down) and RideWitUS Sync now can re-send calendar events
 - Workouts, first real use (task 95): a check of migrations 236 to 238, the help search rebuild, importing your program and the course workouts, and fixing what that first run finds
+- Workouts feedback from the first run (task 96, plan 76): a preview of a workout's exercises, last time and today's target before Start; links between Workouts and Exercises; Import another file; help search rebuild that survives Gemini's free-tier limit
 
 ## Next
 - Sharing workout logs with a trainer (plan 72, Phase 4), after task 91
+- Workout library grouping (smart groups by format, equipment, body area and source, plus tags), progress and consistency stats, and course links on workouts (plan 76, awaiting decisions)
 - Confirm the Work.WitUS database separation and update the database section of this repo's docs
 - Refreshed Phase 3 plan for the Work.WitUS table move (plan 55)
 

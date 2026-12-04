@@ -264,6 +264,19 @@ export default function WorkoutImportFilePage() {
                   Open {p.name}
                 </Link>
               ))}
+              <label
+                htmlFor="import-another"
+                className="min-h-11 inline-flex items-center justify-center gap-2 px-4 rounded-lg bg-lime-600 text-white text-sm font-semibold hover:bg-lime-700 cursor-pointer focus-within:ring-2 focus-within:ring-lime-500"
+              >
+                <FileUp className="w-4 h-4" aria-hidden="true" /> Import another file
+              </label>
+              <input
+                id="import-another"
+                type="file"
+                accept="application/json,.json,text/csv,.csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                onChange={onFile}
+                className="sr-only"
+              />
               <Link
                 href="/dashboard/workouts"
                 className="min-h-11 inline-flex items-center justify-center px-4 rounded-lg border border-gray-300 text-sm font-semibold text-gray-800 hover:bg-gray-50"
