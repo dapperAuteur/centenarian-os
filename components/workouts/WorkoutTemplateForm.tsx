@@ -25,7 +25,7 @@ const SAVE_FAILED = 'This template was not saved. Your entries are still here. C
 
 /** Everything the user can change in this form. Key order matters: it is compared as JSON. */
 interface FormSnapshot {
-  form: { name: string; description: string; category_id: string; estimated_duration_min: string; visibility: Visibility };
+  form: { name: string; description: string; category_id: string; estimated_duration_min: string; visibility: Visibility; source_label: string; source_url: string };
   purpose: string[];
   exercises: TemplateExercise[];
   blocks: WorkoutBlock[];
@@ -52,6 +52,8 @@ interface TemplateData {
   visibility?: Visibility;
   workout_template_exercises?: TemplateExercise[];
   blocks?: unknown;
+  source_label?: string | null;
+  source_url?: string | null;
 }
 
 /** What the Sets box says for a row whose block decides its sets. */
@@ -71,12 +73,14 @@ interface Props {
 }
 
 export default function WorkoutTemplateForm({ isOpen, onClose, onSaved, initial }: Props) {
-  const [form, setForm] = useState<FormSnapshot['form']>({ name: '', description: '', category_id: '', estimated_duration_min: '', visibility: 'private' });
+  const [form, setForm] = useState<FormSnapshot['form']>({ name: '', description: '', category_id: '', estimated_duration_min: '', visibility: 'private', source_label: '', source_url: '' });
   const [purpose, setPurpose] = useState<string[]>([]);
   const [exercises, setExercises] = useState<TemplateExercise[]>([]);
   const [blocks, setBlocks] = useState<WorkoutBlock[]>([]);
   // True once the database has the blocks columns (migration 238).
   const [blocksReady, setBlocksReady] = useState(false);
+  // True once the database has the source link columns (migration 239).
+  const [sourceReady, setSourceReady] = useState(false);
   const [equipment, setEquipment] = useState<{ id: string; name: string }[]>([]);
   const [workoutCategories, setWorkoutCategories] = useState<WorkoutCategory[]>([]);
   // True once the database has the set-by-set plan columns (migration 235).
@@ -96,6 +100,8 @@ export default function WorkoutTemplateForm({ isOpen, onClose, onSaved, initial 
               category_id: initial.category_id ?? '',
               estimated_duration_min: initial.estimated_duration_min != null ? String(initial.estimated_duration_min) : '',
               visibility: initial.visibility === 'public' ? 'public' : 'private',
+              source_label: initial.source_label ?? '',
+              source_url: initial.source_url ?? '',
             },
             purpose: initial.purpose ?? [],
             // Shown in the order the workout screen uses: a block's exercises together.
@@ -109,7 +115,7 @@ export default function WorkoutTemplateForm({ isOpen, onClose, onSaved, initial 
             blocks: cleanBlocks(initial.blocks),
           }
         : {
-            form: { name: '', description: '', category_id: '', estimated_duration_min: '', visibility: 'private' },
+            form: { name: '', description: '', category_id: '', estimated_duration_min: '', visibility: 'private', source_label: '', source_url: '' },
             purpose: [],
             exercises: [{ ...BLANK_EXERCISE }],
             blocks: [],
@@ -141,6 +147,7 @@ export default function WorkoutTemplateForm({ isOpen, onClose, onSaved, initial 
           const prefs = await r.json();
           setShowPlan(prefs.per_set_ready === true);
           setBlocksReady(prefs.blocks_ready === true);
+          setSourceReady(prefs.source_ready === true);
         }
       }).catch(() => {});
     }
@@ -216,6 +223,8 @@ export default function WorkoutTemplateForm({ isOpen, onClose, onSaved, initial 
         visibility: form.visibility,
         // Blocks only once the database can store them (migration 238).
         ...(blocksReady ? { blocks } : {}),
+        // Where it comes from, with a link (migration 239).
+        ...(sourceReady ? { source_label: form.source_label.trim(), source_url: form.source_url.trim() } : {}),
         exercises: blocksReady
           ? named
           : named.map((ex) => {
@@ -238,7 +247,7 @@ export default function WorkoutTemplateForm({ isOpen, onClose, onSaved, initial 
         let message = SAVE_FAILED;
         try {
           const data = await res.json();
-          if (res.status === 409 && typeof data?.error === 'string') message = data.error;
+          if ((res.status === 409 || res.status === 400) && typeof data?.error === 'string') message = data.error;
         } catch {
           // keep the general message
         }
@@ -305,6 +314,43 @@ export default function WorkoutTemplateForm({ isOpen, onClose, onSaved, initial 
           </div>
 
           <WorkoutPurposeSelect value={purpose} onChange={setPurpose} />
+
+          {sourceReady && (
+            <fieldset className="space-y-2">
+              <legend className="block text-xs font-medium text-gray-600">Where it comes from (optional)</legend>
+              <p className="text-xs text-gray-600">
+                Shown on the workout with a Learn more link, for a course, a book or a coach&apos;s program it is based on.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="wt-source-label" className="block text-xs font-medium text-gray-600 mb-1">Source</label>
+                  <input
+                    id="wt-source-label"
+                    value={form.source_label}
+                    onChange={(e) => setForm((f) => ({ ...f, source_label: e.target.value }))}
+                    placeholder="From Speedway S1E7, The Driver's Body"
+                    maxLength={200}
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="wt-source-url" className="block text-xs font-medium text-gray-600 mb-1">Link (https://)</label>
+                  <input
+                    id="wt-source-url"
+                    type="url"
+                    inputMode="url"
+                    value={form.source_url}
+                    onChange={(e) => setForm((f) => ({ ...f, source_url: e.target.value }))}
+                    placeholder="https://"
+                    maxLength={500}
+                    pattern="https://.*"
+                    title="A link starting with https://"
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+            </fieldset>
+          )}
 
           <fieldset>
             <legend className="block text-xs font-medium text-gray-600 mb-1">Who can see it</legend>

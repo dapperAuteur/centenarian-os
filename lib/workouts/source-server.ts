@@ -86,7 +86,37 @@ export async function loadSourceLinkStats(db: SupabaseClient): Promise<{ ready: 
   return {
     ready: true,
     links: [...byUrl.values()]
-      .map(({ ids: _ids, ...rest }) => rest)
+      .map((e): SourceLinkStats => ({
+        url: e.url,
+        label: e.label,
+        templates: e.templates,
+        workouts_started: e.workouts_started,
+        clicks_30_days: e.clicks_30_days,
+        clicks_all_time: e.clicks_all_time,
+        clicks_by_placement: e.clicks_by_placement,
+      }))
       .sort((a, b) => b.clicks_all_time - a.clicks_all_time || b.workouts_started - a.workouts_started),
   };
+}
+
+export interface TemplateSource {
+  template_id: string;
+  source_label: string | null;
+  source_url: string | null;
+}
+
+/** A template's source link, when the caller may see the template (their own or public) and it has one. */
+export async function loadTemplateSource(db: SupabaseClient, userId: string, templateId: unknown): Promise<TemplateSource | null> {
+  if (typeof templateId !== 'string' || !templateId) return null;
+  const { data, error } = await db
+    .from('workout_templates')
+    .select('id, user_id, visibility, source_label, source_url')
+    .eq('id', templateId)
+    .maybeSingle();
+  // Before migration 239 the read fails: no source.
+  if (error || !data) return null;
+  const t = data as { id: string; user_id: string; visibility: string | null; source_label: string | null; source_url: string | null };
+  if (t.user_id !== userId && t.visibility !== 'public') return null;
+  if (!t.source_label && !t.source_url) return null;
+  return { template_id: t.id, source_label: t.source_label, source_url: t.source_url };
 }

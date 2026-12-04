@@ -11,6 +11,7 @@ import VideoEmbed from '@/components/ui/VideoEmbed';
 import ActivityLinker from '@/components/ui/ActivityLinker';
 import LifeCategoryTagger from '@/components/ui/LifeCategoryTagger';
 import WorkoutLogForm from '@/components/workouts/WorkoutLogForm';
+import SourceLink from '@/components/workouts/SourceLink';
 import MuscleDiagram from '@/components/ui/MuscleDiagram';
 import { formatSet } from '@/lib/workouts/format';
 import { amrapScore, amrapScoreText, blockSummary, cleanBlocks, exerciseLabels, orderForSave } from '@/lib/workouts/blocks';
@@ -101,6 +102,8 @@ export default function WorkoutDetailPage() {
   const [workout, setWorkout] = useState<WorkoutLog | null>(null);
   // True once the database has per-set logging (migration 235).
   const [perSet, setPerSet] = useState(false);
+  // Where its template comes from, with a link (migration 239).
+  const [source, setSource] = useState<{ template_id: string; source_label: string | null; source_url: string | null } | null>(null);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [showEdit, setShowEdit] = useState(false);
@@ -114,6 +117,7 @@ export default function WorkoutDetailPage() {
         const data = await res.json();
         setWorkout(data.workout || null);
         setPerSet(data.per_set === true);
+        setSource(data.source ?? null);
       }
     } catch { /* handled */ }
     finally { setLoading(false); }
@@ -220,6 +224,17 @@ export default function WorkoutDetailPage() {
           )}
         </div>
       </div>
+
+      {/* A finished workout from a course or program invites the user to learn more. */}
+      {source && workout.finished_at && (
+        <SourceLink
+          label={source.source_label}
+          url={source.source_url}
+          templateId={source.template_id}
+          placement="finish"
+          invite
+        />
+      )}
 
       {/* Purpose badges */}
       {workout.purpose && workout.purpose.length > 0 && (
