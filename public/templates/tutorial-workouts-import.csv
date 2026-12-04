@@ -192,7 +192,15 @@ Click **Progress** on the Workouts hub. Choose a period: the last few weeks, **A
 
 ### Programs
 
-A program schedules workouts by week and day. Press **Import a program** in the Programs section, choose a program file, check what it will create, and press **Import**. Open the program to see **Up next** and each week's days, and press **Start** on a day to log it set by set. Finished days are ticked, so the program always knows what comes next.",markdown
+A program schedules workouts by week and day. Press **Import a program** in the Programs section, choose a program file, check what it will create, and press **Import**. Open the program to see **Up next** and each week's days, and press **Start** on a day to log it set by set. Finished days are ticked, so the program always knows what comes next.
+
+---
+
+### Blocks: Supersets, Circuits, Intervals, EMOM and AMRAP
+
+In a template, press **Add block** to group exercises that are done together. Choose the kind: **Superset** (back to back, then rest), **Circuit** (in order with short rests, then a longer rest), **Intervals** (work and rest times), **EMOM** (a new exercise every minute, alternating) or **AMRAP** (as many rounds as you can in the time). A template can hold several blocks, such as an upper-body circuit and then a lower-body circuit. Exercises are labeled A1, A2, B1 like a printed sheet.
+
+On the workout screen a block is one card that shows one round at a time and marks the exercise up now. Intervals, EMOM and AMRAP have a block timer that beeps at 3, 2, 1 and at each switch; an AMRAP saves a whole round with **Save round** and shows your score. Tick or untick **After Done, go to the next exercise on its own** to choose whether the screen scrolls for you.",markdown
 Advanced Training,2,1,Enhanced Fields,text,360,true,,"The basic sets/reps/weight fields cover most sessions. But if you want to track your training with the precision of a coach, the Enhanced Fields give you over a dozen additional data points per exercise. Every exercise row in both templates and logs has a collapsible **Advanced** section — click to expand it.
 
 ---
