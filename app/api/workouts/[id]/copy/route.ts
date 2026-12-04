@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createServiceClient } from '@supabase/supabase-js';
+import { libraryColumnsForCopy } from '@/lib/workouts/library-server';
 import { copyPrescription } from '@/lib/workouts/exercise-rows';
 
 function getDb() {
@@ -58,6 +59,8 @@ export async function POST(
       ...(Array.isArray(original.blocks) ? { blocks: original.blocks } : {}),
       // Where it comes from (migration 239) travels with the copy.
       ...(original.source_url !== undefined ? { source_label: original.source_label ?? null, source_url: original.source_url ?? null } : {}),
+      // Tags and collection (migration 241) travel with the copy; the favorite mark does not.
+      ...libraryColumnsForCopy(original),
     })
     .select()
     .single();

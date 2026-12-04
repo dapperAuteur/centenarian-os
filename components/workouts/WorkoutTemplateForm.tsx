@@ -25,7 +25,7 @@ const SAVE_FAILED = 'This template was not saved. Your entries are still here. C
 
 /** Everything the user can change in this form. Key order matters: it is compared as JSON. */
 interface FormSnapshot {
-  form: { name: string; description: string; category_id: string; estimated_duration_min: string; visibility: Visibility; source_label: string; source_url: string };
+  form: { name: string; description: string; category_id: string; estimated_duration_min: string; visibility: Visibility; source_label: string; source_url: string; tags: string; collection: string };
   purpose: string[];
   exercises: TemplateExercise[];
   blocks: WorkoutBlock[];
@@ -54,6 +54,8 @@ interface TemplateData {
   blocks?: unknown;
   source_label?: string | null;
   source_url?: string | null;
+  tags?: string[] | null;
+  collection?: string | null;
 }
 
 /** What the Sets box says for a row whose block decides its sets. */
@@ -73,7 +75,7 @@ interface Props {
 }
 
 export default function WorkoutTemplateForm({ isOpen, onClose, onSaved, initial }: Props) {
-  const [form, setForm] = useState<FormSnapshot['form']>({ name: '', description: '', category_id: '', estimated_duration_min: '', visibility: 'private', source_label: '', source_url: '' });
+  const [form, setForm] = useState<FormSnapshot['form']>({ name: '', description: '', category_id: '', estimated_duration_min: '', visibility: 'private', source_label: '', source_url: '', tags: '', collection: '' });
   const [purpose, setPurpose] = useState<string[]>([]);
   const [exercises, setExercises] = useState<TemplateExercise[]>([]);
   const [blocks, setBlocks] = useState<WorkoutBlock[]>([]);
@@ -81,6 +83,9 @@ export default function WorkoutTemplateForm({ isOpen, onClose, onSaved, initial 
   const [blocksReady, setBlocksReady] = useState(false);
   // True once the database has the source link columns (migration 239).
   const [sourceReady, setSourceReady] = useState(false);
+  // True once the database has tags and collections (migration 241); the names already used, for suggestions.
+  const [libraryReady, setLibraryReady] = useState(false);
+  const [knownCollections, setKnownCollections] = useState<string[]>([]);
   const [equipment, setEquipment] = useState<{ id: string; name: string }[]>([]);
   const [workoutCategories, setWorkoutCategories] = useState<WorkoutCategory[]>([]);
   // True once the database has the set-by-set plan columns (migration 235).
@@ -102,6 +107,8 @@ export default function WorkoutTemplateForm({ isOpen, onClose, onSaved, initial 
               visibility: initial.visibility === 'public' ? 'public' : 'private',
               source_label: initial.source_label ?? '',
               source_url: initial.source_url ?? '',
+              tags: (initial.tags ?? []).join(', '),
+              collection: initial.collection ?? '',
             },
             purpose: initial.purpose ?? [],
             // Shown in the order the workout screen uses: a block's exercises together.
@@ -115,7 +122,7 @@ export default function WorkoutTemplateForm({ isOpen, onClose, onSaved, initial 
             blocks: cleanBlocks(initial.blocks),
           }
         : {
-            form: { name: '', description: '', category_id: '', estimated_duration_min: '', visibility: 'private', source_label: '', source_url: '' },
+            form: { name: '', description: '', category_id: '', estimated_duration_min: '', visibility: 'private', source_label: '', source_url: '', tags: '', collection: '' },
             purpose: [],
             exercises: [{ ...BLANK_EXERCISE }],
             blocks: [],
@@ -148,6 +155,12 @@ export default function WorkoutTemplateForm({ isOpen, onClose, onSaved, initial 
           setShowPlan(prefs.per_set_ready === true);
           setBlocksReady(prefs.blocks_ready === true);
           setSourceReady(prefs.source_ready === true);
+          setLibraryReady(prefs.library_ready === true);
+          if (prefs.library_ready === true) {
+            offlineFetch('/api/workouts/library').then(async (lr) => {
+              if (lr.ok) setKnownCollections((await lr.json()).collections ?? []);
+            }).catch(() => {});
+          }
         }
       }).catch(() => {});
     }
@@ -225,6 +238,8 @@ export default function WorkoutTemplateForm({ isOpen, onClose, onSaved, initial 
         ...(blocksReady ? { blocks } : {}),
         // Where it comes from, with a link (migration 239).
         ...(sourceReady ? { source_label: form.source_label.trim(), source_url: form.source_url.trim() } : {}),
+        // Tags and collection (migration 241).
+        ...(libraryReady ? { tags: form.tags, collection: form.collection } : {}),
         exercises: blocksReady
           ? named
           : named.map((ex) => {
@@ -350,6 +365,42 @@ export default function WorkoutTemplateForm({ isOpen, onClose, onSaved, initial 
                 </div>
               </div>
             </fieldset>
+          )}
+
+          {libraryReady && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="wt-collection" className="block text-xs font-medium text-gray-600 mb-1">Collection (optional)</label>
+                <input
+                  id="wt-collection"
+                  list="wt-collection-names"
+                  value={form.collection}
+                  onChange={(e) => setForm((f) => ({ ...f, collection: e.target.value }))}
+                  placeholder="CES pack"
+                  maxLength={100}
+                  aria-describedby="wt-collection-hint"
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                />
+                <datalist id="wt-collection-names">
+                  {knownCollections.map((c) => <option key={c} value={c} />)}
+                </datalist>
+                <p id="wt-collection-hint" className="text-xs text-gray-600 mt-1">Workouts that belong together. You can export a collection as one file.</p>
+              </div>
+              <div>
+                <label htmlFor="wt-tags" className="block text-xs font-medium text-gray-600 mb-1">Your tags (optional)</label>
+                <input
+                  id="wt-tags"
+                  value={form.tags}
+                  onChange={(e) => setForm((f) => ({ ...f, tags: e.target.value }))}
+                  placeholder="morning, knee friendly"
+                  aria-describedby="wt-tags-hint"
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                />
+                <p id="wt-tags-hint" className="text-xs text-gray-600 mt-1">
+                  Separate with commas. Format, body area, equipment and length are worked out for you.
+                </p>
+              </div>
+            </div>
           )}
 
           <fieldset>
