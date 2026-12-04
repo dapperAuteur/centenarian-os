@@ -7,6 +7,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createClient as createServiceClient } from '@supabase/supabase-js';
 import { checkOwned, ownedIds } from '@/lib/auth/ownership';
 import { ROLLUP_KEYS, logExerciseColumns, referencedExerciseIds, syncChildRows } from '@/lib/workouts/exercise-rows';
+import { loadTemplateSource } from '@/lib/workouts/source-server';
 
 function getDb() {
   return createServiceClient(
@@ -51,8 +52,10 @@ export async function GET(
     workout.workout_log_exercises.sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
   }
 
+  // source: where its template comes from, with a link (migration 239), for the finish screen's invitation.
+  const source = await loadTemplateSource(db, user.id, (data as { template_id?: unknown }).template_id);
   // per_set: whether this workout can be opened on the set-by-set screen.
-  return NextResponse.json({ workout, per_set: perSet });
+  return NextResponse.json({ workout, per_set: perSet, source });
 }
 
 export async function PATCH(

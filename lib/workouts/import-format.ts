@@ -19,9 +19,18 @@
 //         ] } ],
 //     "programs": [
 //       { "name": "My 12-week program", "description": "...",
+//         "source": { "label": "From my coach's 12-week plan", "url": "https://..." },
 //         "days": [ { "week": 1, "day": 1, "label": "Upper", "block": "Foundation",
 //                     "template": "upper-a", "rest_day_after": false } ] } ]
 //   }
+//
+// A template or program can carry "source": { "label", "url" } (plan 76,
+// migration 239): where it comes from, with an https link to learn more.
+//
+// A template can carry "tags" (a list, or "a, b") and a "collection" name
+// (plan 76, migration 241). A "collection" at the top of the file is the
+// collection of every template that does not name its own, so a file of CES
+// routines arrives already grouped.
 //
 // An entry of a template's "exercises" that has its own "exercises" list is a
 // block (plan 75): kind is straight, superset, circuit, intervals, emom or
@@ -33,6 +42,8 @@
 
 import { isLastSetTechnique } from './prescription.ts';
 import { BLOCK_KINDS, applyBlockSets, cleanBlock, isBlockKind, type WorkoutBlock } from './blocks.ts';
+import { cleanSource, type SourceColumns } from './source-link.ts';
+import { cleanCollection, cleanTags } from './library-groups.ts';
 
 export const IMPORT_FORMAT = 'centenarianos-workouts/1';
 export const IMPORT_LIMITS = { templates: 300, exercisesPerTemplate: 40, programs: 10, daysPerProgram: 400, substitutions: 4 } as const;
@@ -78,6 +89,11 @@ export interface ImportTemplate {
   exercises: ImportExercise[];
   /** Supersets, circuits, intervals, EMOM and AMRAP (plan 75). Empty when the template has none. */
   blocks: WorkoutBlock[];
+  /** Where it comes from, with a link (migration 239). Null when the file gives none. */
+  source: SourceColumns | null;
+  /** The template's own tags and collection (migration 241). */
+  tags: string[];
+  collection: string | null;
 }
 
 export interface ImportProgramDay {
@@ -95,6 +111,19 @@ export interface ImportProgram {
   source_note: string | null;
   progression_percent: number | null;
   days: ImportProgramDay[];
+  source: SourceColumns | null;
+}
+
+/** A template's or program's "source", or null. A bad link is listed as a problem. */
+function parseSource(raw: Record<string, unknown>, where: string, errors: string[]): SourceColumns | null {
+  if (raw.source === undefined && raw.source_label === undefined && raw.source_url === undefined) return null;
+  const cleaned = cleanSource(raw);
+  if (!cleaned.ok) {
+    errors.push(`${where}: ${cleaned.error}`);
+    return null;
+  }
+  const value = cleaned.value;
+  return value && (value.source_label || value.source_url) ? value : null;
 }
 
 export interface ParsedImport {
@@ -217,6 +246,7 @@ export function parseWorkoutImport(input: unknown): ImportParse {
 
   const templates: ImportTemplate[] = [];
   const keys = new Set<string>();
+  const fileCollection = cleanCollection(input.collection);
   rawTemplates.slice(0, IMPORT_LIMITS.templates).forEach((raw, i) => {
     const where = `Template ${i + 1}`;
     if (!isRec(raw)) {
@@ -263,7 +293,10 @@ export function parseWorkoutImport(input: unknown): ImportParse {
     const purpose = Array.isArray(raw.purpose)
       ? raw.purpose.map((p) => text(p, 40)).filter((p): p is string => !!p).slice(0, 10)
       : [];
-    templates.push({ key, name, description: text(raw.description, 2000), purpose, exercises, blocks });
+    const source = parseSource(raw, `${where} (${name})`, errors);
+    const tags = cleanTags(raw.tags);
+    const collection = raw.collection !== undefined ? cleanCollection(raw.collection) : fileCollection;
+    templates.push({ key, name, description: text(raw.description, 2000), purpose, exercises, blocks, source, tags, collection });
   });
 
   const programs: ImportProgram[] = [];
@@ -312,6 +345,7 @@ export function parseWorkoutImport(input: unknown): ImportParse {
       source_note: text(raw.source_note, 500),
       progression_percent: Number.isNaN(percent) ? null : percent,
       days,
+      source: parseSource(raw, `${where} (${name})`, errors),
     });
   });
 

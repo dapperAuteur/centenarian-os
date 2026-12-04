@@ -8,6 +8,8 @@ import { createClient as createServiceClient } from '@supabase/supabase-js';
 import { checkReferences, invalidReferenceMessage, ownedIds } from '@/lib/auth/ownership';
 import { insertChildRows, referencedExerciseIds, templateExerciseColumns } from '@/lib/workouts/exercise-rows';
 import { prepareTemplateBlocks } from '@/lib/workouts/blocks-server';
+import { prepareSource } from '@/lib/workouts/source-server';
+import { prepareLibrary } from '@/lib/workouts/library-server';
 
 function getDb() {
   return createServiceClient(
@@ -61,6 +63,12 @@ export async function POST(request: NextRequest) {
   // sets its exercises' planned sets, and its rows sit together.
   const prepared = await prepareTemplateBlocks(db, body.blocks, Array.isArray(exercises) ? exercises : []);
   if (!prepared.ok) return NextResponse.json({ error: prepared.error, code: prepared.code }, { status: prepared.status });
+  // Where it comes from, with a link (migration 239).
+  const source = await prepareSource(db, body);
+  if (!source.ok) return NextResponse.json({ error: source.error, code: source.code }, { status: source.status });
+  // Tags, favorite and collection (migration 241).
+  const library = await prepareLibrary(db, body);
+  if (!library.ok) return NextResponse.json({ error: library.error, code: library.code }, { status: library.status });
   const exerciseList: unknown[] = prepared.exercises;
   const idsOf = (key: 'exercise_id' | 'equipment_id') =>
     exerciseList.map((ex) => (ex && typeof ex === 'object' ? (ex as Record<string, unknown>)[key] : null));
@@ -86,6 +94,8 @@ export async function POST(request: NextRequest) {
       purpose: Array.isArray(purpose) ? purpose : [],
       visibility: visibility === 'public' ? 'public' : 'private',
       ...(prepared.blocks !== undefined ? { blocks: prepared.blocks } : {}),
+      ...source.columns,
+      ...library.columns,
     })
     .select()
     .single();

@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import DemoResetCard from '@/components/admin/DemoResetCard';
 import HelpIngestCard from '@/components/admin/HelpIngestCard';
+import WorkoutLinksCard from '@/components/admin/WorkoutLinksCard';
 import { Users, ChefHat, BookOpen, DollarSign, Zap, AlertTriangle, Timer, Utensils, CalendarDays, Map, Sparkles } from 'lucide-react';
 
 interface ModulePopularity { slug: string; label: string; count: number; percentage: number }
@@ -183,6 +184,7 @@ export default function AdminOverviewPage() {
       {/* Maintenance */}
       <div className="mt-8 space-y-4">
         <HelpIngestCard />
+        <WorkoutLinksCard />
         <DemoResetCard />
       </div>
     </div>

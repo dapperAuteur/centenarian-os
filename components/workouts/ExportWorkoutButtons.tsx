@@ -1,6 +1,6 @@
 'use client';
 
-// Export a workout template or a program as a file someone else can import
+// Export a workout template, a program or a collection as a file someone else can import
 // (Workouts → Import a program): .json, or a spreadsheet (.csv) that opens in
 // Excel or Google Sheets and imports back the same way.
 
@@ -10,9 +10,11 @@ import { Download } from 'lucide-react';
 import { importFileToSheetRows } from '@/lib/workouts/sheet-import';
 
 interface Props {
-  /** One of the two. */
+  /** One of the three. */
   templateId?: string;
   programId?: string;
+  /** A collection's name: every template in it (plan 76). */
+  collection?: string;
   /** "this workout" or "this program", for the button names. */
   what: string;
   className?: string;
@@ -29,7 +31,7 @@ function save(content: string, type: string, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export default function ExportWorkoutButtons({ templateId, programId, what, className = '' }: Props) {
+export default function ExportWorkoutButtons({ templateId, programId, collection, what, className = '' }: Props) {
   const [busy, setBusy] = useState<'json' | 'csv' | null>(null);
   const [error, setError] = useState('');
 
@@ -37,7 +39,11 @@ export default function ExportWorkoutButtons({ templateId, programId, what, clas
     setBusy(kind);
     setError('');
     try {
-      const query = templateId ? `template=${encodeURIComponent(templateId)}` : `program=${encodeURIComponent(programId ?? '')}`;
+      const query = templateId
+        ? `template=${encodeURIComponent(templateId)}`
+        : collection
+          ? `collection=${encodeURIComponent(collection)}`
+          : `program=${encodeURIComponent(programId ?? '')}`;
       const res = await fetch(`/api/workouts/export?${query}`);
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.file) {

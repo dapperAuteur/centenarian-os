@@ -1,13 +1,16 @@
 // lib/workouts/export-server.ts
-// Export a workout template or a whole program as an import file (plan 75).
+// Export a workout template, a whole program, or a collection of templates
+// (plan 76) as an import file (plan 75).
 // GET /api/workouts/export calls this; the page saves it as .json, or as a
 // spreadsheet (.csv) through lib/workouts/sheet-import.ts.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isUuid } from '@/lib/auth/ownership';
 import { IMPORT_FORMAT } from './import-format';
-import { fileSlug, templateToImport, uniqueNames } from './export-format';
+import { fileSlug, sourceToImport, templateToImport, uniqueNames } from './export-format';
 import type { Outcome } from './session-server';
+import { cleanCollection } from './library-groups';
+import { libraryReady } from './library-server';
 
 type Row = Record<string, unknown>;
 
@@ -22,7 +25,7 @@ export interface ExportedFile {
 export async function exportWorkouts(
   db: SupabaseClient,
   userId: string,
-  target: { template?: string | null; program?: string | null },
+  target: { template?: string | null; program?: string | null; collection?: string | null },
 ): Promise<Outcome<ExportedFile>> {
   if (target.template) {
     if (!isUuid(target.template)) return fail(404, 'That workout was not found.');
@@ -45,7 +48,8 @@ export async function exportWorkouts(
     if (!isUuid(target.program)) return fail(404, 'That program was not found.');
     const { data: program, error } = await db
       .from('workout_programs')
-      .select('id, name, description, source_note, progression_percent')
+      // '*' so the source columns (migration 239) come along once they exist.
+      .select('*')
       .eq('id', target.program)
       .eq('user_id', userId)
       .maybeSingle();
@@ -75,6 +79,7 @@ export async function exportWorkouts(
         name: p.name,
         ...(p.description ? { description: p.description } : {}),
         ...(p.source_note ? { source_note: p.source_note } : {}),
+        ...(sourceToImport(p) ? { source: sourceToImport(p) } : {}),
         progression_percent: Number(p.progression_percent ?? 10),
         days: days
           .filter((d) => keyOf.has(d.template_id as string))
@@ -91,5 +96,30 @@ export async function exportWorkouts(
     return { ok: true, value: { file, filename: fileSlug(String(p.name)) } };
   }
 
-  return fail(400, 'Say what to export: ?template=<id> or ?program=<id>.');
+  if (target.collection) {
+    // Every template in the collection (migration 241), outside programs, in one file.
+    const name = cleanCollection(target.collection);
+    if (!name) return fail(404, 'That collection was not found.');
+    if (!(await libraryReady(db))) return fail(404, 'That collection was not found.');
+    const { data, error } = await db
+      .from('workout_templates')
+      .select('*, workout_template_exercises(*)')
+      .eq('user_id', userId)
+      .eq('collection', name)
+      .is('program_id', null)
+      .order('name', { ascending: true });
+    if (error) return fail(500, 'Could not export the collection');
+    const rows = (data ?? []) as Row[];
+    if (rows.length === 0) return fail(404, 'That collection was not found.');
+    const names = uniqueNames(rows.map((t) => String(t.name ?? 'Workout')));
+    const templates = rows.map((t, i) => {
+      // The file's own "collection" names it once for every template.
+      const out = templateToImport({ ...t, name: names[i] }, names[i]);
+      delete out.collection;
+      return out;
+    });
+    return { ok: true, value: { file: { format: IMPORT_FORMAT, collection: name, templates }, filename: fileSlug(name) } };
+  }
+
+  return fail(400, 'Say what to export: ?template=<id>, ?program=<id> or ?collection=<name>.');
 }

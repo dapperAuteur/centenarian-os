@@ -66,7 +66,21 @@ export function templateToImport(template: Rec, key: string): Rec {
   const out: Rec = { key, name: String(template.name ?? key) };
   if (present(template.description)) out.description = template.description;
   if (Array.isArray(template.purpose) && template.purpose.length > 0) out.purpose = template.purpose;
+  const source = sourceToImport(template);
+  if (source) out.source = source;
+  // Tags and collection (migration 241).
+  if (Array.isArray(template.tags) && template.tags.length > 0) out.tags = template.tags;
+  if (present(template.collection)) out.collection = template.collection;
   out.exercises = entries;
+  return out;
+}
+
+/** A row's source link (migration 239) as the import file's "source", or null. */
+export function sourceToImport(row: Rec): Rec | null {
+  if (!present(row.source_label) && !present(row.source_url)) return null;
+  const out: Rec = {};
+  if (present(row.source_label)) out.label = row.source_label;
+  if (present(row.source_url)) out.url = row.source_url;
   return out;
 }
 

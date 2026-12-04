@@ -76,6 +76,8 @@ export interface SessionView {
   unit: WeightUnit;
   progression_percent?: number;
   exercises: SessionExerciseView[];
+  /** Where the workout's template comes from, with a link (migration 239). */
+  source?: { template_id: string; source_label: string | null; source_url: string | null } | null;
 }
 
 /** What the screen sends for one set. Weight is in the unit shown. */

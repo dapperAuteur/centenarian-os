@@ -8,6 +8,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { isUuid } from '@/lib/auth/ownership';
 import { insertChildRows, templateExerciseColumns } from './exercise-rows';
 import { BLOCKS_NOT_READY, blocksReady } from './blocks-server';
+import { SOURCE_NOT_READY, prepareSource, sourceReady } from './source-server';
+import { LIBRARY_NOT_READY, libraryReady } from './library-server';
 import type { ImportExercise, ParsedImport } from './import-format';
 import { parseProgramInput } from './program-builder';
 import type { Outcome } from './session-server';
@@ -156,6 +158,12 @@ export async function importWorkouts(
   const blockCount = file.templates.reduce((sum, t) => sum + t.blocks.length, 0);
   const withBlocks = await blocksReady(db);
   if (blockCount > 0 && !withBlocks) return fail(409, BLOCKS_NOT_READY, 'blocks_not_ready');
+  // Source links need migration 239; a file without them imports either way.
+  const sourceCount = file.templates.filter((t) => t.source).length + file.programs.filter((p) => p.source).length;
+  if (sourceCount > 0 && !(await sourceReady(db))) return fail(409, SOURCE_NOT_READY, 'source_not_ready');
+  // Tags and collections need migration 241; a file without them imports either way.
+  const grouped = file.templates.some((t) => t.tags.length > 0 || t.collection);
+  if (grouped && !(await libraryReady(db))) return fail(409, LIBRARY_NOT_READY, 'library_not_ready');
 
   const links = await linkExercises(db, userId, file.exerciseNames, dryRun);
   const summary: ImportResult = {
@@ -181,6 +189,7 @@ export async function importWorkouts(
         name: program.name,
         description: program.description,
         source_note: program.source_note,
+        ...(program.source ?? {}),
         ...(program.progression_percent != null ? { progression_percent: program.progression_percent } : {}),
       })
       .select('id')
@@ -203,6 +212,8 @@ export async function importWorkouts(
         visibility: 'private',
         ...(programIndex != null ? { program_id: programIds[programIndex] } : {}),
         ...(withBlocks ? { blocks: template.blocks } : {}),
+        ...(template.source ?? {}),
+        ...(template.tags.length > 0 || template.collection ? { tags: template.tags, collection: template.collection } : {}),
       })
       .select('id')
       .maybeSingle();
@@ -261,7 +272,14 @@ export interface ProgramView {
   name: string;
   description: string | null;
   source_note: string | null;
+  /** Where it comes from, with a link (migration 239). */
+  source_label: string | null;
+  source_url: string | null;
   progression_percent: number;
+  /** The calendar (migration 240): the first workout's date, and pauses. Null and 0 before. */
+  started_on: string | null;
+  paused_at: string | null;
+  paused_days: number;
   days: ProgramDayView[];
   /** The first day in order that is not done. */
   next_day_id: string | null;
@@ -321,13 +339,24 @@ async function programDays(db: SupabaseClient, userId: string, programIds: strin
   return out;
 }
 
+/** Before migration 240 fills started_on: the date of the earliest logged day. */
+function earliestLog(days: ProgramDayView[]): string | null {
+  const dates = days.map((d) => d.log_date).filter((d): d is string => !!d).sort();
+  return dates[0] ?? null;
+}
+
 function toView(p: Row, days: ProgramDayView[]): ProgramView {
   return {
     id: p.id as string,
     name: p.name as string,
     description: (p.description as string | null) ?? null,
     source_note: (p.source_note as string | null) ?? null,
+    source_label: (p.source_label as string | null | undefined) ?? null,
+    source_url: (p.source_url as string | null | undefined) ?? null,
     progression_percent: Number(p.progression_percent ?? 10),
+    started_on: (p.started_on as string | null | undefined) ?? earliestLog(days),
+    paused_at: (p.paused_at as string | null | undefined) ?? null,
+    paused_days: Number(p.paused_days ?? 0),
     days,
     next_day_id: days.find((d) => d.status !== 'done')?.id ?? null,
     done: days.filter((d) => d.status === 'done').length,
@@ -337,7 +366,8 @@ function toView(p: Row, days: ProgramDayView[]): ProgramView {
 export async function listPrograms(db: SupabaseClient, userId: string): Promise<Outcome<{ programs: ProgramView[]; ready: boolean }>> {
   const { data, error } = await db
     .from('workout_programs')
-    .select('id, name, description, source_note, progression_percent')
+    // '*' so the source columns (migration 239) come along once they exist.
+    .select('*')
     .eq('user_id', userId)
     .order('created_at', { ascending: false });
   // Before migration 237 there are no programs to list.
@@ -351,7 +381,7 @@ export async function loadProgram(db: SupabaseClient, userId: string, programId:
   if (!isUuid(programId)) return fail(404, 'That program was not found.');
   const { data, error } = await db
     .from('workout_programs')
-    .select('id, name, description, source_note, progression_percent')
+    .select('*')
     .eq('id', programId)
     .eq('user_id', userId)
     .maybeSingle();
@@ -391,6 +421,7 @@ async function copyTemplateIntoProgram(db: SupabaseClient, userId: string, templ
       visibility: 'private',
       program_id: programId,
       ...(Array.isArray(t.blocks) ? { blocks: t.blocks } : {}),
+      ...(t.source_url !== undefined ? { source_label: t.source_label ?? null, source_url: t.source_url ?? null } : {}),
     })
     .select('id')
     .maybeSingle();
@@ -452,11 +483,16 @@ export async function saveProgram(db: SupabaseClient, userId: string, body: unkn
   const owner = new Map(((found ?? []) as { id: string; program_id: string | null }[]).map((t) => [t.id, t.program_id]));
   if (chosen.some((id) => !owner.has(id))) return fail(400, 'One of the chosen workouts was not found. Reload the page and choose it again.');
 
+  // Where it comes from, with a link (migration 239); left alone when not sent.
+  const source = await prepareSource(db, body);
+  if (!source.ok) return fail(source.status, source.error, source.code);
+
   // The program itself.
   const fields = {
     name: input.name,
     description: input.description,
     progression_percent: input.progression_percent,
+    ...source.columns,
   };
   let id = programId;
   const isNew = id === undefined;
@@ -556,11 +592,11 @@ export async function ownedProgramDay(
   db: SupabaseClient,
   userId: string,
   dayId: unknown,
-): Promise<{ id: string; template_id: string | null; label: string | null; program_name: string; week_number: number; day_number: number } | null | 'failed'> {
+): Promise<{ id: string; program_id: string; template_id: string | null; label: string | null; program_name: string; week_number: number; day_number: number } | null | 'failed'> {
   if (!isUuid(dayId)) return null;
   const { data, error } = await db
     .from('workout_program_days')
-    .select('id, template_id, label, week_number, day_number, workout_programs!inner(user_id, name)')
+    .select('id, program_id, template_id, label, week_number, day_number, workout_programs!inner(user_id, name)')
     .eq('id', dayId)
     .eq('workout_programs.user_id', userId)
     .maybeSingle();
@@ -570,6 +606,7 @@ export async function ownedProgramDay(
   const program = row.workout_programs as { name?: string } | null;
   return {
     id: row.id as string,
+    program_id: row.program_id as string,
     template_id: (row.template_id as string | null) ?? null,
     label: (row.label as string | null) ?? null,
     program_name: program?.name ?? '',

@@ -25,7 +25,7 @@ import { KIND_LABELS, letterFor, type WorkoutBlock } from './blocks.ts';
 /** The columns of the spreadsheet template, in order. */
 export const SHEET_COLUMNS = [
   'program', 'week', 'day', 'day_label', 'phase', 'rest_day_after',
-  'workout', 'workout_description',
+  'workout', 'workout_description', 'workout_source', 'workout_source_link', 'workout_collection', 'workout_tags',
   'block', 'block_kind', 'block_rounds', 'block_rest_between_exercises_sec', 'block_rest_between_rounds_sec',
   'block_work_sec', 'block_rest_sec', 'block_interval_sec', 'block_minutes',
   'exercise', 'sets', 'reps_min', 'reps_max', 'rest_sec_min', 'rest_sec_max', 'weight_lbs', 'seconds',
@@ -51,6 +51,11 @@ const ALIASES: Record<string, Column> = {
   kind: 'block_kind',
   rounds: 'block_rounds',
   description: 'workout_description',
+  source: 'workout_source',
+  source_link: 'workout_source_link',
+  source_url: 'workout_source_link',
+  collection: 'workout_collection',
+  tags: 'workout_tags',
   label: 'day_label',
   block_label: 'phase',
 };
@@ -116,6 +121,12 @@ export function sheetToImportFile(rows: readonly (readonly Cell[])[]): SheetResu
   interface Workout {
     name: string;
     description: string | null;
+    /** "From Speedway S1E7" and its link (migration 239). */
+    sourceLabel: string | null;
+    sourceUrl: string | null;
+    /** Its collection and tags (migration 241), from its first row that has them. */
+    collection: string | null;
+    tags: string | null;
     /** Where its exercises were first listed: "program|week|day", or "" outside a program. */
     source: string | null;
     rows: SheetRow[];
@@ -136,11 +147,15 @@ export function sheetToImportFile(rows: readonly (readonly Cell[])[]): SheetResu
     }
     const wkey = workoutName.toLowerCase();
     if (!workouts.has(wkey)) {
-      workouts.set(wkey, { name: workoutName, description: null, source: null, rows: [], elsewhere: new Map() });
+      workouts.set(wkey, { name: workoutName, description: null, sourceLabel: null, sourceUrl: null, collection: null, tags: null, source: null, rows: [], elsewhere: new Map() });
       order.push(wkey);
     }
     const workout = workouts.get(wkey) as Workout;
     if (!workout.description && row.get('workout_description')) workout.description = row.get('workout_description');
+    if (!workout.sourceLabel && row.get('workout_source')) workout.sourceLabel = row.get('workout_source');
+    if (!workout.sourceUrl && row.get('workout_source_link')) workout.sourceUrl = row.get('workout_source_link');
+    if (!workout.collection && row.get('workout_collection')) workout.collection = row.get('workout_collection');
+    if (!workout.tags && row.get('workout_tags')) workout.tags = row.get('workout_tags');
 
     const program = row.get('program');
     const weekText = row.get('week');
@@ -179,7 +194,7 @@ export function sheetToImportFile(rows: readonly (readonly Cell[])[]): SheetResu
   }
 
   // A workout listed again on another day must list the same exercises.
-  const signature = (list: SheetRow[]) => list.map((r) => SHEET_COLUMNS.filter((c) => !['program', 'week', 'day', 'day_label', 'phase', 'rest_day_after', 'workout_description'].includes(c)).map((c) => r.get(c).toLowerCase()).join('\u0001')).join('\u0002');
+  const signature = (list: SheetRow[]) => list.map((r) => SHEET_COLUMNS.filter((c) => !['program', 'week', 'day', 'day_label', 'phase', 'rest_day_after', 'workout_description', 'workout_source', 'workout_source_link', 'workout_collection', 'workout_tags'].includes(c)).map((c) => r.get(c).toLowerCase()).join('\u0001')).join('\u0002');
   for (const workout of workouts.values()) {
     if (workout.rows.length === 0) {
       errors.push(`The workout "${workout.name}" has no exercises. List them on the first day it appears.`);
@@ -254,7 +269,18 @@ export function sheetToImportFile(rows: readonly (readonly Cell[])[]): SheetResu
       setting('time_cap_sec', typeof minutes === 'number' ? Math.round(minutes * 60) : minutes);
       (block.exercises as Rec[]).push(exerciseOf(row));
     }
-    return { key: workout.name, name: workout.name, ...(workout.description ? { description: workout.description } : {}), exercises: entries };
+    const source = workout.sourceLabel || workout.sourceUrl
+      ? { source: { ...(workout.sourceLabel ? { label: workout.sourceLabel } : {}), ...(workout.sourceUrl ? { url: workout.sourceUrl } : {}) } }
+      : {};
+    return {
+      key: workout.name,
+      name: workout.name,
+      ...(workout.description ? { description: workout.description } : {}),
+      ...source,
+      ...(workout.collection ? { collection: workout.collection } : {}),
+      ...(workout.tags ? { tags: workout.tags } : {}),
+      exercises: entries,
+    };
   });
 
   const programs = programOrder.map((program) => ({
@@ -304,6 +330,10 @@ export function importFileToSheetRows(file: unknown): string[][] {
         ...(first ? {} : { day_label: '', phase: '', rest_day_after: '' }),
         workout: t.name,
         workout_description: first ? t.description : '',
+        workout_source: first && t.source && typeof t.source === 'object' ? (t.source as Rec).label : '',
+        workout_source_link: first && t.source && typeof t.source === 'object' ? (t.source as Rec).url : '',
+        workout_collection: first ? (t.collection ?? f.collection) : '',
+        workout_tags: first && Array.isArray(t.tags) ? t.tags.join(', ') : '',
         ...(block ? {
           block: blockName,
           block_kind: block.kind,
