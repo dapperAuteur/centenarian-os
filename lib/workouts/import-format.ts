@@ -303,8 +303,8 @@ export function parseWorkoutImport(input: unknown): ImportParse {
       if (!templateProgram.has(template)) templateProgram.set(template, programs.length);
       days.push({ week, day, label: text(d.label, 200), block: text(d.block, 100), template, rest_day_after: d.rest_day_after === true });
     });
-    const percent = num(raw.progression_percent, 1, 50, false);
-    if (Number.isNaN(percent)) errors.push(`${where} (${name}): progression_percent must be from 1 to 50.`);
+    const percent = num(raw.progression_percent, 0.5, 50, false);
+    if (Number.isNaN(percent)) errors.push(`${where} (${name}): progression_percent must be from 0.5 to 50.`);
     days.sort((a, b) => a.week - b.week || a.day - b.day);
     programs.push({
       name,

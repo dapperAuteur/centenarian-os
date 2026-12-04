@@ -1,14 +1,17 @@
 'use client';
 
 // app/dashboard/workouts/import-file/page.tsx
-// Load workout templates and programs from an import file into your account.
+// Load workout templates and programs from an import file (.json) or a
+// spreadsheet (.csv or .xlsx, one row per exercise) into your account.
 // The file is checked first and the page says what it will create and how each
 // exercise name will be linked; nothing is saved until Import is pressed.
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, FileUp, Loader2 } from 'lucide-react';
+import Papa from 'papaparse';
+import { ArrowLeft, Download, FileUp, Loader2 } from 'lucide-react';
 import { useTrackPageView } from '@/lib/hooks/useTrackPageView';
+import { sheetToImportFile } from '@/lib/workouts/sheet-import';
 
 interface ImportSummary {
   dry_run: boolean;
@@ -60,12 +63,35 @@ export default function WorkoutImportFilePage() {
       setPhase({ step: 'problems', message: 'That file is larger than 4 MB. Split it into smaller files.', problems: [] });
       return;
     }
+    const lower = file.name.toLowerCase();
     let parsed: unknown;
-    try {
-      parsed = JSON.parse(await file.text());
-    } catch {
-      setPhase({ step: 'problems', message: 'That file is not valid JSON. Check that it is the import file and was not cut short.', problems: [] });
-      return;
+    if (lower.endsWith('.csv') || lower.endsWith('.xlsx')) {
+      // A spreadsheet: one row per exercise, turned into the same import file.
+      let rows: unknown[][];
+      try {
+        if (lower.endsWith('.csv')) {
+          rows = Papa.parse<unknown[]>(await file.text(), { skipEmptyLines: false }).data;
+        } else {
+          const { readSheet } = await import('read-excel-file/browser');
+          rows = (await readSheet(file)) as unknown[][];
+        }
+      } catch {
+        setPhase({ step: 'problems', message: 'That spreadsheet could not be read. Save it again as .csv or .xlsx and try once more.', problems: [] });
+        return;
+      }
+      const sheet = sheetToImportFile(rows);
+      if (!sheet.ok) {
+        setPhase({ step: 'problems', message: 'The spreadsheet has problems. Fix these rows and choose the file again.', problems: sheet.errors });
+        return;
+      }
+      parsed = sheet.file;
+    } else {
+      try {
+        parsed = JSON.parse(await file.text());
+      } catch {
+        setPhase({ step: 'problems', message: 'That file is not valid JSON. Check that it is the import file and was not cut short.', problems: [] });
+        return;
+      }
     }
     setContent(parsed);
     setPhase({ step: 'checking' });
@@ -107,14 +133,29 @@ export default function WorkoutImportFilePage() {
             className="min-h-11 inline-flex items-center gap-2 px-4 rounded-lg bg-sky-600 text-white text-sm font-medium hover:bg-sky-700 cursor-pointer focus-within:ring-2 focus-within:ring-sky-500"
           >
             <FileUp className="w-4 h-4" aria-hidden="true" />
-            {fileName ? 'Choose another file' : 'Choose an import file (.json)'}
+            {fileName ? 'Choose another file' : 'Choose a file (.json, .csv or .xlsx)'}
           </label>
-          <input id="import-file" type="file" accept="application/json,.json" onChange={onFile} className="sr-only" />
+          <input
+            id="import-file"
+            type="file"
+            accept="application/json,.json,text/csv,.csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            onChange={onFile}
+            className="sr-only"
+          />
           {fileName && <p className="text-sm text-gray-700">File: {fileName}</p>}
           <p className="text-xs text-gray-600">
-            The file is checked first. Nothing is saved until you press Import. The format is described in the help
-            article &quot;How to import a workout program&quot;.
+            The file is checked first. Nothing is saved until you press Import. Use an import file (.json), or a
+            spreadsheet from Excel or Google Sheets saved as .csv or .xlsx with one row per exercise. Both are described in the
+            help article &quot;How to import and follow a workout program&quot;.
           </p>
+          <div className="flex flex-wrap gap-x-4">
+            <a href="/templates/workouts-program-sample.csv" download className="min-h-11 inline-flex items-center gap-1.5 text-sm font-medium text-sky-700 hover:underline">
+              <Download className="w-4 h-4" aria-hidden="true" /> Sample spreadsheet (.csv)
+            </a>
+            <a href="/templates/workouts-program-sample.json" download className="min-h-11 inline-flex items-center gap-1.5 text-sm font-medium text-sky-700 hover:underline">
+              <Download className="w-4 h-4" aria-hidden="true" /> Sample import file (.json)
+            </a>
+          </div>
         </div>
       )}
 

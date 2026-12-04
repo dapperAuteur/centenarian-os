@@ -12,6 +12,7 @@ import { ArrowLeft, CheckCircle2, CircleDot, ListChecks, Moon, Pencil, Trash2 } 
 import { offlineFetch } from '@/lib/offline/offline-fetch';
 import { todayLocal } from '@/lib/dates/local';
 import { useTrackPageView } from '@/lib/hooks/useTrackPageView';
+import ExportWorkoutButtons from '@/components/workouts/ExportWorkoutButtons';
 
 type DayStatus = 'done' | 'in_progress' | 'not_started';
 
@@ -275,6 +276,14 @@ export default function ProgramPage() {
         reaches the top of its rep range.
         {program.source_note ? ` Source: ${program.source_note}` : ''}
       </p>
+
+      <section aria-labelledby="program-export" className="space-y-2">
+        <h2 id="program-export" className="text-sm font-semibold text-gray-900">Share or back up</h2>
+        <p className="text-xs text-gray-600">
+          Saves the program with its schedule and workouts as a file. Anyone can load it into their own account with Import a program.
+        </p>
+        <ExportWorkoutButtons programId={program.id} what="this program" />
+      </section>
 
       <div className="border-t border-gray-200 pt-4">
         {confirmDelete ? (

@@ -106,3 +106,27 @@ test('a file written out as rows reads back the same', () => {
   });
   assert.deepEqual(shape(b.value), shape(a.value));
 });
+
+test('a saved template exports as an import template: blocks in place, links left behind', async () => {
+  const { templateToImport, uniqueNames, fileSlug } = await import('../../lib/workouts/export-format.ts');
+  const t = templateToImport({
+    name: 'Upper', description: 'Push day', purpose: [],
+    blocks: [{ key: 'b1', kind: 'superset', rounds: 3, rest_between_rounds_sec: 90 }],
+    workout_template_exercises: [
+      { name: 'Row', sort_order: 2, block_key: 'b1', sets: 3, reps: 10, rest_sec: 60, substitutions: [] },
+      { name: 'Bench', sort_order: 0, block_key: null, sets: 3, reps_min: 6, reps_max: 8, weight_lbs: '135.0', exercise_id: 'x', substitutions: [{ name: 'Push-up', exercise_id: 'y' }], is_bodyweight: false },
+      { name: 'Push-up', sort_order: 1, block_key: 'b1', sets: 3, reps: 12, is_bodyweight: true },
+    ],
+  }, 'Upper');
+  assert.deepEqual(t.exercises, [
+    { name: 'Bench', sets: 3, reps_min: 6, reps_max: 8, weight_lbs: 135, substitutions: ['Push-up'] },
+    { kind: 'superset', rounds: 3, rest_between_rounds_sec: 90, exercises: [
+      { name: 'Push-up', sets: 3, reps: 12, is_bodyweight: true },
+      { name: 'Row', sets: 3, reps: 10, rest_sec: 60 },
+    ] },
+  ]);
+  assert.deepEqual(uniqueNames(['Upper', 'Lower', 'upper']), ['Upper', 'Lower', 'upper (2)']);
+  assert.equal(fileSlug('12-Week Strength!'), '12-week-strength');
+  const parsed = parseWorkoutImport({ format: 'centenarianos-workouts/1', templates: [t] });
+  assert.equal(parsed.ok, true);
+});
