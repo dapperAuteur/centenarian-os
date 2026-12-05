@@ -5,7 +5,6 @@
 // Accept adds your own copy; Decline leaves it.
 
 import { useState } from 'react';
-import Link from 'next/link';
 import { Check, X } from 'lucide-react';
 import { formatDay } from './labels';
 import type { OfferView } from '@/lib/workouts/sharing-server';
@@ -56,7 +55,8 @@ export default function ReceivedOffers({ offers, onChanged }: Props) {
       {message && (
         <p role={message.error ? 'alert' : 'status'} className={`text-sm ${message.error ? 'text-red-700' : 'text-gray-800'}`}>
           {message.text}{' '}
-          {message.link && <Link href={message.link} className="font-medium text-sky-700 hover:underline">Open it</Link>}
+          {/* A full page load, so the dashboard picks up the free Workouts access an accepted copy gives (plan 79). */}
+          {message.link && <a href={message.link} className="font-medium text-sky-700 hover:underline">Open it</a>}
         </p>
       )}
       {offers.length > 0 && (
@@ -68,7 +68,9 @@ export default function ReceivedOffers({ offers, onChanged }: Props) {
                 <span className="font-semibold">{o.program_name}</span> on {formatDay(o.created_at)}.
               </p>
               {o.message && <p className="text-sm text-gray-800 whitespace-pre-line">&ldquo;{o.message}&rdquo;</p>}
-              <p className="text-xs text-gray-700">Accept adds your own copy to your account. You can change or delete it any time.</p>
+              <p className="text-xs text-gray-700">
+                Accept adds your own copy to your account. You can change or delete it any time, and track your workouts with it free.
+              </p>
               <div className="flex flex-col sm:flex-row gap-2">
                 <button
                   type="button"

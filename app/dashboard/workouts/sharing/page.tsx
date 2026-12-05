@@ -2,8 +2,10 @@
 
 // app/dashboard/workouts/sharing/page.tsx
 // Share your training (plan 77): who can see your workouts and programs, as a
-// Viewer or a Trainer; what was sent to you (plan 78) and what your trainers
-// noted and changed; and the copies you sent, with Take back.
+// Viewer or a Trainer; Trainee invites, for someone you coach (plan 79); what
+// was sent to you (plan 78) and what your trainers noted and changed; and the
+// copies you sent, with Take back. Anyone added is emailed (plan 79), and an
+// email with no account yet waits until they sign up with it.
 // Metrics, food and sleep are never shared here.
 
 import { useCallback, useEffect, useState } from 'react';
@@ -12,9 +14,10 @@ import { ArrowLeft, Inbox, Send, UserPlus } from 'lucide-react';
 import { todayLocal } from '@/lib/dates/local';
 import { useTrackPageView } from '@/lib/hooks/useTrackPageView';
 import BulkConfirmDialog from '@/components/ui/BulkConfirmDialog';
-import { ROLE_HINTS, ROLE_LABELS, formatDay, type ShareRole } from '@/components/workouts/sharing/labels';
+import { ADD_HINTS, ADD_LABELS, ROLE_LABELS, formatDay, type AddChoice, type ShareRole } from '@/components/workouts/sharing/labels';
 import ReceivedOffers from '@/components/workouts/sharing/ReceivedOffers';
-import type { ShareView, TrainerInbox } from '@/lib/workouts/sharing-server';
+import TraineeInvites from '@/components/workouts/sharing/TraineeInvites';
+import type { AddResult, ShareView, TraineeInviteView, TrainerInbox } from '@/lib/workouts/sharing-server';
 import type { SentView } from '@/lib/workouts/send-copy-server';
 
 const LABEL = 'block text-xs font-medium text-gray-700 mb-1';
@@ -35,7 +38,9 @@ export default function WorkoutSharingPage() {
   const [inbox, setInbox] = useState<TrainerInbox | null>(null);
 
   const [email, setEmail] = useState('');
-  const [role, setRole] = useState<ShareRole>('trainer');
+  const [role, setRole] = useState<AddChoice>('trainer');
+  const [traineeInvites, setTraineeInvites] = useState<TraineeInviteView[]>([]);
+  const [cancelling, setCancelling] = useState<TraineeInviteView | null>(null);
   const [fromToday, setFromToday] = useState(false);
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState('');
@@ -54,6 +59,7 @@ export default function WorkoutSharingPage() {
       const sd = await s.json();
       setReady(sd.ready !== false);
       setShares(sd.shares ?? []);
+      setTraineeInvites(sd.trainee_invites ?? []);
       if (i.ok) setInbox(await i.json());
       if (o.ok) {
         const od = await o.json();
@@ -78,13 +84,27 @@ export default function WorkoutSharingPage() {
       const res = await fetch('/api/workouts/sharing', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, role, from_today: fromToday, today: todayLocal() }),
+        body: JSON.stringify({ email, role, from_today: role !== 'trainee' && fromToday, today: todayLocal() }),
       });
       if (!res.ok) {
         setAddError(await errorOf(res, 'They were not added. Try again.'));
         return;
       }
-      setMessage(`Added as ${ROLE_LABELS[role]}. They find your training under "Shared with you".`);
+      const data = (await res.json().catch(() => null)) as AddResult | null;
+      const first =
+        role === 'trainee'
+          ? data?.has_account === false
+            ? 'Invited as your Trainee. No account uses that email yet: the invite waits until they sign up with it, then they accept it under "Shared with you".'
+            : 'Invited as your Trainee. Once they accept under "Shared with you", their training shows in your list there.'
+          : data?.has_account === false
+            ? `Added as ${ROLE_LABELS[role]}. No account uses that email yet: they see your training once they sign up with it (a free account is enough).`
+            : `Added as ${ROLE_LABELS[role]}. They find your training under "Shared with you".`;
+      const second = data?.emailed
+        ? 'They were emailed.'
+        : data?.mail_configured
+          ? 'The email to them did not go out, so tell them yourself.'
+          : 'Emails are not switched on yet, so tell them yourself.';
+      setMessage(`${first} ${second}`);
       setEmail('');
       setFromToday(false);
       await load();
@@ -120,6 +140,15 @@ export default function WorkoutSharingPage() {
       return;
     }
     setMessage(`${share.member.name} can no longer see your training.`);
+    await load();
+  };
+
+  const cancelInvite = async () => {
+    const invite = cancelling;
+    setCancelling(null);
+    if (!invite) return;
+    const res = await fetch(`/api/workouts/sharing/${invite.id}`, { method: 'DELETE' }).catch(() => null);
+    setMessage(res?.ok ? `Took back the invite to ${invite.trainee.name}.` : res ? await errorOf(res, 'The invite was not taken back.') : 'The invite was not taken back. Check your connection.');
     await load();
   };
 
@@ -177,10 +206,14 @@ export default function WorkoutSharingPage() {
               </button>
             )}
           </div>
-          {inbox && inbox.offers.length === 0 && inbox.notes.length === 0 && inbox.changes.length === 0 && (
-            <p className="text-sm text-gray-600">Nothing yet. Workouts and programs people send you, and notes and changes from a Trainer, show up here.</p>
+          {inbox && inbox.offers.length === 0 && inbox.notes.length === 0 && inbox.changes.length === 0 && (inbox.invites ?? []).length === 0 && (
+            <p className="text-sm text-gray-600">
+              Nothing yet. Workouts and programs people send you, invites from someone who wants to coach you, and notes and changes from a
+              Trainer show up here.
+            </p>
           )}
 
+          <TraineeInvites invites={inbox?.invites ?? []} onChanged={load} />
           <ReceivedOffers offers={pending} onChanged={load} />
 
           {inbox && inbox.notes.length > 0 && (
@@ -253,17 +286,17 @@ export default function WorkoutSharingPage() {
                 onChange={(e) => setEmail(e.target.value)}
                 required
                 aria-describedby="share-email-hint"
-                placeholder="the email they sign in with"
+                placeholder="name@example.com"
                 className={INPUT}
               />
               <p id="share-email-hint" className="text-xs text-gray-600 mt-1">
-                They need a CentenarianOS account. A free account is enough to see what you share.
+                Anyone, with or without a CentenarianOS account. They get an email; without an account, it invites them to sign up free.
               </p>
             </div>
             <fieldset>
-              <legend className={LABEL}>What they can do</legend>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {(['trainer', 'viewer'] as const).map((r) => (
+              <legend className={LABEL}>Who they are to you</legend>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {(['trainer', 'viewer', 'trainee'] as const).map((r) => (
                   <label
                     key={r}
                     htmlFor={`share-role-${r}`}
@@ -279,13 +312,14 @@ export default function WorkoutSharingPage() {
                       className="mt-0.5 w-5 h-5 text-sky-600 focus:ring-sky-500"
                     />
                     <span>
-                      <span className="block text-sm font-semibold text-gray-900">{ROLE_LABELS[r]}</span>
-                      <span className="block text-xs text-gray-600">{ROLE_HINTS[r]}</span>
+                      <span className="block text-sm font-semibold text-gray-900">{ADD_LABELS[r]}</span>
+                      <span className="block text-xs text-gray-600">{ADD_HINTS[r]}</span>
                     </span>
                   </label>
                 ))}
               </div>
             </fieldset>
+            {role !== 'trainee' && (
             <label htmlFor="share-from-today" className="min-h-11 flex items-center gap-3 text-sm text-gray-900 cursor-pointer">
               <input
                 id="share-from-today"
@@ -296,15 +330,42 @@ export default function WorkoutSharingPage() {
               />
               Only from today: they do not see workouts before today
             </label>
+            )}
             {addError && <p role="alert" className="text-sm text-red-700">{addError}</p>}
             <button
               type="submit"
               disabled={adding || !email.trim()}
               className="w-full sm:w-auto min-h-11 px-4 inline-flex items-center justify-center gap-1.5 rounded-lg bg-sky-600 text-white text-sm font-semibold hover:bg-sky-700 disabled:opacity-50"
             >
-              <UserPlus className="w-4 h-4" aria-hidden="true" /> {adding ? 'Adding...' : 'Add'}
+              <UserPlus className="w-4 h-4" aria-hidden="true" /> {adding ? 'Adding...' : role === 'trainee' ? 'Invite' : 'Add'}
             </button>
           </form>
+        </section>
+      )}
+
+      {ready && traineeInvites.length > 0 && (
+        <section aria-labelledby="share-trainees" className={CARD}>
+          <h2 id="share-trainees" className="text-base font-semibold text-gray-900">Trainees you invited</h2>
+          <p className="text-sm text-gray-600">Once they accept, their training shows under Shared with you.</p>
+          <ul className="divide-y divide-gray-100">
+            {traineeInvites.map((t) => (
+              <li key={t.id} className="py-3 flex flex-col sm:flex-row sm:items-center gap-2">
+                <div className="sm:mr-auto min-w-0">
+                  <p className="text-sm font-semibold text-gray-900 truncate">{t.trainee.name}</p>
+                  <p className="text-xs text-gray-600">
+                    {formatDay(t.created_at)} · {t.has_account ? 'Waiting for them to accept' : 'Waiting for them to sign up'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCancelling(t)}
+                  className="min-h-11 px-3 rounded-lg border border-gray-300 text-sm font-medium text-gray-800 hover:bg-gray-50"
+                >
+                  Take back
+                </button>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 
@@ -352,6 +413,7 @@ export default function WorkoutSharingPage() {
                   <div className="sm:mr-auto min-w-0">
                     <p className="text-sm font-semibold text-gray-900 truncate">{s.member.name}</p>
                     <p className="text-xs text-gray-600 truncate">
+                      {s.waiting_signup ? 'Waiting for them to sign up. ' : ''}
                       {s.member.email && s.member.email !== s.member.name ? `${s.member.email}. ` : ''}
                       {s.visible_from ? `Sees workouts from ${formatDay(s.visible_from)} on.` : 'Sees all your history.'}
                     </p>
@@ -381,6 +443,16 @@ export default function WorkoutSharingPage() {
           )}
         </section>
       )}
+
+      <BulkConfirmDialog
+        isOpen={cancelling !== null}
+        title={`Take back the invite to ${cancelling?.trainee.name ?? ''}?`}
+        confirmLabel="Take back"
+        onConfirm={cancelInvite}
+        onCancel={() => setCancelling(null)}
+      >
+        <p className="text-sm text-gray-700">The invite is removed. Nothing was shared yet. You can invite them again later.</p>
+      </BulkConfirmDialog>
 
       <BulkConfirmDialog
         isOpen={removing !== null}

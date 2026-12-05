@@ -5,7 +5,19 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { describeProgramChange, isRole, lastWeekStart, maskDays, weekCounts } from '../../lib/workouts/sharing-rules.ts';
+import {
+  ADD_CHOICES,
+  COACHED_PREFIXES,
+  describeProgramChange,
+  freeHome,
+  isAddChoice,
+  isCoached,
+  isRole,
+  lastWeekStart,
+  maskDays,
+  shareEmail,
+  weekCounts,
+} from '../../lib/workouts/sharing-rules.ts';
 
 test('only viewer and trainer are roles', () => {
   assert.equal(isRole('viewer'), true);
@@ -54,4 +66,42 @@ test('week counts: days with a workout this week and last week, not workouts, no
   const dates = ['2026-12-01', '2026-12-01', '2026-12-03', '2026-11-29', '2026-11-23', '2026-11-22', '2026-12-05'];
   assert.deepEqual(weekCounts(dates, '2026-12-04'), { this_week: 2, last_week: 2 });
   assert.deepEqual(weekCounts([], '2026-12-04'), { this_week: 0, last_week: 0 });
+});
+
+// ── Plan 79: invites, Trainee, coached access ──────────────────────────────────────
+
+test('Add someone offers Trainer, Viewer and Trainee', () => {
+  assert.deepEqual([...ADD_CHOICES], ['trainer', 'viewer', 'trainee']);
+  assert.equal(isAddChoice('trainee'), true);
+  assert.equal(isAddChoice('owner'), false);
+});
+
+test('the share email tells an account where to look, and invites an email with no account to sign up', () => {
+  const base = { senderName: 'Bam', to: 'pat@example.com', baseUrl: 'https://www.centenarianos.com/' };
+  const shared = shareEmail({ ...base, choice: 'trainer', hasAccount: true });
+  assert.match(shared.subject, /Bam shared their training with you/);
+  assert.match(shared.text, /as their Trainer/);
+  assert.match(shared.text, /Open https:\/\/www\.centenarianos\.com\/dashboard\/shared-training/);
+  assert.doesNotMatch(shared.text, /\/signup/);
+
+  const invite = shareEmail({ ...base, choice: 'viewer', hasAccount: false });
+  assert.match(invite.text, /as their Viewer/);
+  assert.match(invite.text, /free CentenarianOS account with this email address \(pat@example\.com\): https:\/\/www\.centenarianos\.com\/signup/);
+
+  const trainee = shareEmail({ ...base, choice: 'trainee', hasAccount: false });
+  assert.match(trainee.subject, /Bam invited you to train with them/);
+  assert.match(trainee.text, /wants to coach you/);
+  assert.match(trainee.text, /do not need a paid plan/);
+  assert.match(trainee.text, /\/signup/);
+  assert.match(trainee.text, /choose Accept/);
+});
+
+test('an account is coached once it accepts a copy or has an active Trainer, and lands somewhere it can open', () => {
+  assert.equal(isCoached({ acceptedCopies: 0, activeTrainers: 0 }), false);
+  assert.equal(isCoached({ acceptedCopies: 1, activeTrainers: 0 }), true);
+  assert.equal(isCoached({ acceptedCopies: 0, activeTrainers: 1 }), true);
+  assert.equal(freeHome({ coached: true, waiting: 3 }), '/dashboard/workouts');
+  assert.equal(freeHome({ coached: false, waiting: 1 }), '/dashboard/shared-training');
+  assert.equal(freeHome({ coached: false, waiting: 0 }), '/dashboard/blog');
+  assert.ok(COACHED_PREFIXES.includes('/dashboard/workouts'));
 });
