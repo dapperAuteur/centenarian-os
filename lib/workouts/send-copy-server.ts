@@ -1,7 +1,7 @@
 // lib/workouts/send-copy-server.ts
 // Send a copy of a workout, a collection or a program to anyone by email, in
 // the app, without a file (plan 78; migrations 242 and 243). The person gets an
-// email (when Mailgun is set up) and sees it under Sent to you. An email with
+// email (through Resend, when it is set up) and sees it under Sent to you. An email with
 // no account yet keeps the copy until someone signs up with it.
 //
 // Only what the sender owns or wrote can be sent (plan 72 Q11): the sender
@@ -10,7 +10,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isUuid } from '@/lib/auth/ownership';
-import { mailConfigured, sendMail } from '@/lib/email/mailgun';
+import { mailConfigured, sendMail } from '@/lib/email/send-mail';
 import { exportWorkouts } from './export-server';
 import { people } from './people-server';
 import { DAILY_LIMIT, DAILY_NEW_EMAIL_LIMIT, checkSendRequest, noticeEmail, type SendKind } from './send-copy-rules';
@@ -52,7 +52,7 @@ export interface SentResult {
   /** False when no account uses the email yet: they get it when they sign up. */
   has_account: boolean;
   emailed: boolean;
-  /** False when Mailgun is not set up, so no email could go. */
+  /** False when Resend is not set up, so no email could go. */
   mail_configured: boolean;
 }
 

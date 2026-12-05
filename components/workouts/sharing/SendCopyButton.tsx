@@ -1,8 +1,8 @@
 'use client';
 
 // Send a copy (plan 78): send a workout, a collection or a program to anyone by
-// email, in the app, without a file. They get an email (once Mailgun is set
-// up) and find it under Sent to you; someone without an account gets it when
+// email, in the app, without a file. They get an email (through Resend, when
+// it is set up) and find it under Sent to you; someone without an account gets it when
 // they sign up with that email. Export and import stay beside this button.
 
 import { useState } from 'react';

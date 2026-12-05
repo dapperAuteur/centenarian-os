@@ -451,7 +451,7 @@ export async function sendProgram(db: SupabaseClient, trainerId: string, ownerId
     .maybeSingle();
   if (error || !data) return fail(500, 'Could not send the program. Try again.');
   await recordChange(db, { owner_id: ownerId, trainer_id: trainerId, program_id: null, kind: 'program_sent', summary: `Sent you the program "${name}".` });
-  // An email too, once Mailgun is set up (plan 78).
+  // An email too, through Resend (plan 78).
   await notifyOffer(db, String((data as Row).id));
   return { ok: true, value: { id: String((data as Row).id) } };
 }
