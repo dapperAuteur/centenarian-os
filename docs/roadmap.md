@@ -3,7 +3,7 @@ app: centenarianos
 name: CentenarianOS
 stage: live
 url: https://www.centenarianos.com
-updated: 2026-12-04
+updated: 2026-12-05
 ---
 
 ## Live now
@@ -16,6 +16,7 @@ updated: 2026-12-04
 - Workout library that groups itself (format, body area, equipment, type, source, length) with search, filters, Group by, favorites and collections that export as one file; Learn more links to a workout's course with click counts on the admin dashboard; a progress bar on the workout screen, program schedule with Pause and Resume, and a consistency card with a weekly goal (plan 76, migrations 239 to 241)
 - A preview of a workout's exercises, last time and today's target before Start; bulk edit and delete for workouts, programs, exercises and equipment; Learn more links that open the course directly, so they work signed out
 - Sharing workouts with a trainer (plan 77): Viewer and Trainer roles by email, Only from today, a Shared with you roster for free accounts, trainer notes, sending a program, editing a client's program schedule with a record of each change, and an own-program mark on import (migration 242)
+- Send a copy of a workout, collection or program to anyone by email in the app, with a notice email through Resend; an email with no account gets it after signing up (plan 78, migration 243)
 - Bodyweight exercises with added load, an editable workout length, and a help search rebuild button on the admin dashboard
 - Finance from statement CSV and PDF import, transfer tracking, budgets from history and vendor bills
 - One-way Google Calendar sync
@@ -24,7 +25,6 @@ updated: 2026-12-04
 - Media tracking retired to Stream.WitUS: read-only list, no writes (410), CSV export that Stream.WitUS imports
 
 ## In progress
-- Send a copy of a workout, collection or program to anyone by email in the app, with a notice email through Mailgun (plan 78, branch feat/workout-send-copy; needs migration 243 and Mailgun settings)
 - Decomposition into one job per app (plan 49): Work.WitUS separation is partly done (plan 55)
 - Media to Stream.WitUS (plan 49, Stage 1): export in 500-row parts for Stream's import limit, no likes or shares on media, export link on the Data Hub (branch feat/media-retire-to-stream); then a production export and import hand check (witus task 146)
 - RideWitUS endpoints and events (plan 70, wave 1): tracked contract at docs/integrations/ridewitus-contract.md with shared signing test vectors; the calendar activity feed now goes through the outbox (retried when RideWitUS is down) and RideWitUS Sync now can re-send calendar events
