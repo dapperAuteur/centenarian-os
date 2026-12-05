@@ -1,10 +1,12 @@
 // app/api/auth/me/route.ts
-// Returns whether the current user is admin, teacher, or invited.
+// Returns whether the current user is admin, teacher, invited, or coached (plan 79).
 // Also performs lazy invite acceptance: links user_id when a pending invite matches by email.
 
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createServiceClient } from '@supabase/supabase-js';
+import { claimByEmail, coachedStatus } from '@/lib/workouts/share-invites-server';
+import { COACHED_PREFIXES } from '@/lib/workouts/sharing-rules';
 
 function serviceDb() {
   return createServiceClient(
@@ -73,6 +75,19 @@ export async function GET() {
     }
   }
 
+  // Workout sharing (plan 79): give a confirmed email what was shared or sent to it
+  // before the account existed, then check whether the account is coached. A coached
+  // account (accepted a copy, or has an active Trainer) uses Workouts and Exercises
+  // free. Never blocks the answer: on any error, nothing extra is opened.
+  let coachedModules: string[] | null = null;
+  try {
+    if (user.email && user.email_confirmed_at) await claimByEmail(db, user.id, user.email);
+    const coached = await coachedStatus(db, user.id);
+    if (coached.coached) coachedModules = [...COACHED_PREFIXES];
+  } catch {
+    coachedModules = null;
+  }
+
   const now = new Date();
   const isInvited = !!(invite?.is_active && (!invite.expires_at || new Date(invite.expires_at) > now));
 
@@ -86,5 +101,6 @@ export async function GET() {
     isInvited,
     inviteModules: isInvited ? (invite?.allowed_modules ?? null) : null,
     inviteExpiresAt: isInvited ? (invite?.expires_at ?? null) : null,
+    coachedModules,
   });
 }

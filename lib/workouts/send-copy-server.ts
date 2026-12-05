@@ -13,6 +13,7 @@ import { isUuid } from '@/lib/auth/ownership';
 import { mailConfigured, sendMail } from '@/lib/email/send-mail';
 import { exportWorkouts } from './export-server';
 import { people } from './people-server';
+import { claimByEmail } from './share-invites-server';
 import { DAILY_LIMIT, DAILY_NEW_EMAIL_LIMIT, checkSendRequest, noticeEmail, type SendKind } from './send-copy-rules';
 import type { Outcome } from './session-server';
 
@@ -163,11 +164,8 @@ export async function claimOffersByEmail(db: SupabaseClient, userId: string): Pr
   const { data } = await db.auth.admin.getUserById(userId).catch(() => ({ data: null }));
   const user = data?.user;
   if (!user?.email || !user.email_confirmed_at) return;
-  await db
-    .from('workout_program_offers')
-    .update({ to_user_id: userId })
-    .is('to_user_id', null)
-    .eq('to_email', user.email.trim().toLowerCase());
+  // Copies (migration 243), and shares and Trainee invites (migration 244, plan 79).
+  await claimByEmail(db, userId, user.email);
 }
 
 export interface SentView {

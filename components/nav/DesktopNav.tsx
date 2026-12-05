@@ -21,7 +21,7 @@ import {
   Menu,
   Settings,
 } from 'lucide-react';
-import { getVisibleGroups, isGroupActive, isItemActive } from './NavConfig';
+import { getVisibleGroups, isGroupActive, isItemActive, isLocked } from './NavConfig';
 import { useWitusSso } from '@/lib/auth/witus-sso-client';
 import { signOutLabel } from '@/lib/auth/witus-sso';
 import MobileDrawer from './MobileDrawer';
@@ -36,6 +36,8 @@ export interface DesktopNavProps {
   onLogout: () => void;
   subLoading: boolean;
   allowedModules?: string[] | null;
+  /** Paid sections this account may open anyway (plan 79: coached accounts). */
+  openModules?: string[] | null;
   onDrawerOpen?: () => void;
   registerDrawerClose?: (fn: () => void) => void;
 }
@@ -50,6 +52,7 @@ export default function DesktopNav({
   onLogout,
   subLoading,
   allowedModules,
+  openModules,
   onDrawerOpen,
   registerDrawerClose,
 }: DesktopNavProps) {
@@ -153,7 +156,7 @@ export default function DesktopNav({
                           >
                             <ItemIcon className="w-4 h-4 shrink-0" />
                             {item.label}
-                            {item.paid && !hasAccess && (
+                            {isLocked(item, hasAccess, openModules) && (
                               <Lock className="w-3 h-3 ml-auto shrink-0 text-amber-500" />
                             )}
                             {item.href === '/dashboard/admin/submissions' && adminUnread > 0 && (
@@ -350,6 +353,7 @@ export default function DesktopNav({
         unreadMessages={unreadMessages}
         onLogout={onLogout}
         allowedModules={allowedModules}
+        openModules={openModules}
       />
     </nav>
   );

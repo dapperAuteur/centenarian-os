@@ -86,3 +86,81 @@ export function weekCounts(dates: readonly string[], today: string): { this_week
   }
   return { this_week: thisCount, last_week: lastCount };
 }
+
+// ── Adding someone, and the emails (plan 79) ───────────────────────────────────────
+
+/**
+ * The choices under Share training → Add someone. Viewer and Trainer share
+ * your training with them. Trainee is the other way round: you coach them, so
+ * they share their training with you as your Trainer once they accept.
+ */
+export const ADD_CHOICES = ['trainer', 'viewer', 'trainee'] as const;
+export type AddChoice = (typeof ADD_CHOICES)[number];
+export const isAddChoice = (v: unknown): v is AddChoice => v === 'trainer' || v === 'viewer' || v === 'trainee';
+
+/** Invites one account may send in 24 hours, and how many of them to emails with no account yet. */
+export const INVITE_DAILY_LIMIT = 30;
+export const INVITE_DAILY_NEW_EMAIL_LIMIT = 10;
+
+export interface ShareEmailInput {
+  choice: AddChoice;
+  /** The person who added them. */
+  senderName: string;
+  /** The recipient's email, and whether an account uses it. */
+  to: string;
+  hasAccount: boolean;
+  /** The app's address, such as https://www.centenarianos.com. */
+  baseUrl: string;
+}
+
+const ROLE_POWERS: Record<ShareRole, string> = {
+  viewer: 'you can see their workouts and programs',
+  trainer: 'you can see their workouts and programs, leave them notes, and send and change their programs',
+};
+
+/** The email for a new share or a Trainee invite: subject and plain text. */
+export function shareEmail(n: ShareEmailInput): { subject: string; text: string } {
+  const base = n.baseUrl.replace(/\/$/, '');
+  const page = `${base}/dashboard/shared-training`;
+  const signUp = `Sign up for a free CentenarianOS account with this email address (${n.to}): ${base}/signup`;
+  const lines: string[] = [];
+  let subject: string;
+  if (n.choice === 'trainee') {
+    subject = `${n.senderName} invited you to train with them on CentenarianOS`;
+    lines.push(
+      `${n.senderName} wants to coach you on CentenarianOS.`,
+      '',
+      `If you accept, ${n.senderName} can see your workouts and programs, leave you notes, and send and change your programs. You see every change they make, and you can stop sharing at any time.`,
+      'Tracking your workouts and seeing your history and progress is free while you train with them: you do not need a paid plan.',
+      '',
+    );
+    if (!n.hasAccount) lines.push(signUp);
+    lines.push(`${n.hasAccount ? 'Open' : 'Then open'} ${page} and choose Accept.`);
+  } else {
+    const role = n.choice;
+    subject = `${n.senderName} shared their training with you on CentenarianOS`;
+    lines.push(
+      `${n.senderName} shared their workouts and programs with you on CentenarianOS as their ${role === 'trainer' ? 'Trainer' : 'Viewer'}: ${ROLE_POWERS[role]}.`,
+      '',
+    );
+    if (!n.hasAccount) lines.push(signUp, `Then open ${page} to see it. A free account is enough.`);
+    else lines.push(`Open ${page} to see it. A free account is enough.`);
+  }
+  lines.push('', `If you do not know ${n.senderName}, ignore this email. Nothing is shared from your account unless you accept.`);
+  return { subject: subject.slice(0, 200), text: lines.join('\n') };
+}
+
+/** True when an account counts as coached: free use of Workouts and Exercises (plan 79). */
+export function isCoached(input: { acceptedCopies: number; activeTrainers: number }): boolean {
+  return input.acceptedCopies > 0 || input.activeTrainers > 0;
+}
+
+/** The dashboard sections a coached account may use without a paid plan. */
+export const COACHED_PREFIXES = ['/dashboard/workouts', '/dashboard/exercises'] as const;
+
+/** Where a signed-in account lands when it has no home page of its own, or its home page needs a plan it does not have. */
+export function freeHome(input: { coached: boolean; waiting: number }): string {
+  if (input.coached) return '/dashboard/workouts';
+  if (input.waiting > 0) return '/dashboard/shared-training';
+  return '/dashboard/blog';
+}

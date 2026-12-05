@@ -130,7 +130,7 @@ export default function SignupPage() {
 
     try {
       const emailRedirectTo = typeof window !== 'undefined'
-        ? `${window.location.origin}/auth/callback?next=${encodeURIComponent('/dashboard/planner')}`
+        ? `${window.location.origin}/auth/callback?next=${encodeURIComponent('/dashboard')}`
         : undefined;
 
       const { error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo } });
