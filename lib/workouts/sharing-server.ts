@@ -19,6 +19,9 @@ import { importWorkouts, listPrograms, loadProgram, saveProgram, type ProgramVie
 import { loadSession, type Outcome, type SessionView } from './session-server';
 import { describeProgramChange, isRole, lastWeekStart, maskDays, weekCounts, type ShareRole } from './sharing-rules';
 import { SHARING_NOT_READY, sharingReady } from './sharing-ready';
+import { people, type Person } from './people-server';
+import { claimOffersByEmail, notifyOffer } from './send-copy-server';
+import type { SendKind } from './send-copy-rules';
 
 type Row = Record<string, unknown>;
 
@@ -30,34 +33,10 @@ const isDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{
 const todayOf = (v: unknown) => (isDate(v) ? v : new Date().toISOString().slice(0, 10));
 
 export type { ShareRole } from './sharing-rules';
+export type { Person } from './people-server';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const NOTE_MAX = 2000;
-
-// ── People ──────────────────────────────────────────────────────────────────────────
-
-export interface Person {
-  id: string;
-  name: string;
-  email: string | null;
-}
-
-/** Names (display name, else username, else email) and emails of the given accounts. */
-async function people(db: SupabaseClient, ids: string[]): Promise<Map<string, Person>> {
-  const unique = [...new Set(ids.filter(isUuid))];
-  const out = new Map<string, Person>();
-  if (unique.length === 0) return out;
-  const { data } = await db.from('profiles').select('id, display_name, username').in('id', unique);
-  const profiles = new Map(((data ?? []) as Row[]).map((p) => [String(p.id), p]));
-  await Promise.all(unique.map(async (id) => {
-    const { data: user } = await db.auth.admin.getUserById(id).catch(() => ({ data: null }));
-    const email = user?.user?.email ?? null;
-    const p = profiles.get(id);
-    const name = str(p?.display_name)?.trim() || str(p?.username)?.trim() || email || 'A CentenarianOS member';
-    out.set(id, { id, name, email });
-  }));
-  return out;
-}
 
 // ── The client's side: who can see my training ────────────────────────────────────
 
@@ -472,6 +451,8 @@ export async function sendProgram(db: SupabaseClient, trainerId: string, ownerId
     .maybeSingle();
   if (error || !data) return fail(500, 'Could not send the program. Try again.');
   await recordChange(db, { owner_id: ownerId, trainer_id: trainerId, program_id: null, kind: 'program_sent', summary: `Sent you the program "${name}".` });
+  // An email too, once Mailgun is set up (plan 78).
+  await notifyOffer(db, String((data as Row).id));
   return { ok: true, value: { id: String((data as Row).id) } };
 }
 
@@ -479,7 +460,11 @@ export async function sendProgram(db: SupabaseClient, trainerId: string, ownerId
 
 export interface OfferView {
   id: string;
+  /** What was sent (migration 243); 'program' before it. */
+  kind: SendKind;
   program_name: string;
+  /** The sender's line, when they wrote one. */
+  message: string | null;
   status: 'pending' | 'accepted' | 'declined';
   program_id: string | null;
   created_at: string;
@@ -506,9 +491,12 @@ export interface TrainerInbox {
 }
 
 export async function loadInbox(db: SupabaseClient, ownerId: string): Promise<Outcome<TrainerInbox>> {
+  // Copies sent to this email before the account existed (migration 243).
+  await claimOffersByEmail(db, ownerId);
   const { data: offerRows, error } = await db
     .from('workout_program_offers')
-    .select('id, program_name, status, program_id, created_at, from_user_id')
+    // '*' so kind and message (migration 243) come along once they exist.
+    .select('*')
     .eq('to_user_id', ownerId)
     .order('created_at', { ascending: false })
     .limit(30);
@@ -524,7 +512,9 @@ export async function loadInbox(db: SupabaseClient, ownerId: string): Promise<Ou
   const names = await people(db, [...offersRaw.map((o) => String(o.from_user_id)), ...changesRaw.map((c) => String(c.trainer_id))]);
   const offers: OfferView[] = offersRaw.map((o) => ({
     id: String(o.id),
+    kind: o.kind === 'workout' || o.kind === 'collection' ? o.kind : 'program',
     program_name: String(o.program_name),
+    message: str(o.message),
     status: o.status === 'accepted' || o.status === 'declined' ? o.status : 'pending',
     program_id: str(o.program_id),
     created_at: String(o.created_at),

@@ -13,6 +13,7 @@ import { offlineFetch } from '@/lib/offline/offline-fetch';
 import { todayLocal } from '@/lib/dates/local';
 import { useTrackPageView } from '@/lib/hooks/useTrackPageView';
 import ExportWorkoutButtons from '@/components/workouts/ExportWorkoutButtons';
+import SendCopyButton from '@/components/workouts/sharing/SendCopyButton';
 import WorkoutPreview from '@/components/workouts/WorkoutPreview';
 import SourceLink from '@/components/workouts/SourceLink';
 import ConsistencyCard from '@/components/workouts/ConsistencyCard';
@@ -367,8 +368,10 @@ export default function ProgramPage() {
       <section aria-labelledby="program-export" className="space-y-2">
         <h2 id="program-export" className="text-sm font-semibold text-gray-900">Share or back up</h2>
         <p className="text-xs text-gray-600">
-          Saves the program with its schedule and workouts as a file. Anyone can load it into their own account with Import a program.
+          Send a copy straight to someone&apos;s CentenarianOS by email, or save the program with its schedule and workouts as
+          a file that anyone can load with Import a program.
         </p>
+        <SendCopyButton kind="program" id={program.id} what={program.name} />
         <ExportWorkoutButtons programId={program.id} what="this program" />
       </section>
 

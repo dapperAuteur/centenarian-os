@@ -423,7 +423,13 @@ Public templates are for everyone. To let one person see your own training, pres
 
 They find you under **Shared with you** in the Health menu (`/dashboard/shared-training`); a free account is enough. What a trainer sends, notes or changes shows under From your trainers on the same page, and a line on the Workouts page tells you when something is new. Remove someone and their access ends at once; you keep everything.
 
-Only a program marked **I own this program or wrote it** (a checkbox on import and in the program builder) can be sent to a client. A program you bought or copied cannot be sent: each person imports their own copy.",markdown
+Only a program marked **I own this program or wrote it** (a checkbox on import and in the program builder) can be sent to a client. A program you bought or copied cannot be sent: each person imports their own copy.
+
+---
+
+### Sending a Copy to Anyone
+
+To give someone a workout, a collection or a program without a file, press **Send a copy** (on a workout card, a collection, or a program's page), type their email and tick **I own this or wrote it**. If they have an account, it waits for them under **Sent to you**; if not, it waits until they sign up with that email. They get an email once emails are switched on. **Accept** adds their own copy. **Share training → What you sent** shows whether it was accepted, and **Take back** removes one nobody has answered yet. Export still makes a file.",markdown
 Social & Data,3,2,Import and Export,text,240,true,,"If you have workout data in spreadsheets, another app, or just want to back up your training history, the Data Hub handles import and export for workouts.
 
 ---
