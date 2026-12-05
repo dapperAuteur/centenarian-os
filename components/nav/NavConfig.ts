@@ -162,6 +162,12 @@ export function getVisibleGroups(isAdmin: boolean, allowedModules?: string[] | n
     .filter((g) => g.items.length > 0);
 }
 
+/** A paid item shows a lock unless the account has access, or it is open to them (plan 79: coached accounts). */
+export function isLocked(item: NavItem, hasAccess: boolean, openModules?: string[] | null): boolean {
+  if (!item.paid || hasAccess) return false;
+  return !openModules?.some((m) => item.href === m || item.href.startsWith(m + '/'));
+}
+
 export function isGroupActive(group: NavGroup, pathname: string): boolean {
   return group.items.some((item) => isItemActive(item.href, pathname));
 }

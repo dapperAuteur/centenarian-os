@@ -39,8 +39,11 @@ const FREE_ROUTE_PREFIXES = [
   '/dashboard/upgrade',
 ];
 
-function isFreeRoute(pathname: string) {
-  return FREE_ROUTE_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+function isFreeRoute(pathname: string, coachedModules: string[] | null = null) {
+  if (FREE_ROUTE_PREFIXES.some((prefix) => pathname.startsWith(prefix))) return true;
+  // Coached accounts (plan 79: accepted a copy, or train with a Trainer) use
+  // Workouts and Exercises free, to track the program and see their progress.
+  return !!coachedModules?.some((m) => pathname === m || pathname.startsWith(m + '/'));
 }
 
 export default function DashboardLayout({
@@ -66,6 +69,7 @@ export default function DashboardLayout({
   const [adminUnread, setAdminUnread] = useState(0);
   const [isInvited, setIsInvited] = useState(false);
   const [inviteModules, setInviteModules] = useState<string[] | null>(null);
+  const [coachedModules, setCoachedModules] = useState<string[] | null>(null);
   const hasAccess = isPaid || isAdmin || isInvited || isDemoUser;
   // Module restrictions apply to:
   //   - Starter subscribers (limited to their picked modules + the always-included set)
@@ -96,6 +100,7 @@ export default function DashboardLayout({
         setUsername(d.username ?? null);
         setIsInvited(d.isInvited ?? false);
         setInviteModules(d.inviteModules ?? null);
+        setCoachedModules(Array.isArray(d.coachedModules) ? d.coachedModules : null);
         setAdminLoading(false);
         if (d.isAdmin) {
           offlineFetch('/api/admin/notifications?unread=true')
@@ -110,7 +115,7 @@ export default function DashboardLayout({
   // Redirect free users who land directly on a paid route
   useEffect(() => {
     if (subLoading || loading || adminLoading) return;
-    if (!hasAccess && !isFreeRoute(pathname)) {
+    if (!hasAccess && !isFreeRoute(pathname, coachedModules)) {
       router.push('/pricing');
       return;
     }
@@ -120,7 +125,7 @@ export default function DashboardLayout({
     // with a ?from=<moduleSlug> hint so the page can personalize copy. Invited users
     // (whose allowed_modules are free-text route prefixes, not module slugs) fall back
     // to /dashboard/planner — their flow isn't part of the Starter upgrade funnel.
-    if (allowedModules && !isFreeRoute(pathname)) {
+    if (allowedModules && !isFreeRoute(pathname, coachedModules)) {
       const allowed = allowedModules.some(
         (m) => pathname === m || pathname.startsWith(m + '/'),
       );
@@ -133,7 +138,7 @@ export default function DashboardLayout({
         }
       }
     }
-  }, [hasAccess, allowedModules, pathname, subLoading, loading, adminLoading, router]);
+  }, [hasAccess, allowedModules, coachedModules, pathname, subLoading, loading, adminLoading, router]);
 
   // GLOBAL SIGN-OUT (BAM's decision, 2026-08-30: signing out of one WitUS app signs you out of
   // every WitUS app in this browser). `endSessionUrl` is resolved on the SERVER and is null unless
@@ -174,6 +179,7 @@ export default function DashboardLayout({
     onLogout: handleLogout,
     subLoading,
     allowedModules,
+    openModules: coachedModules,
   };
 
   return (

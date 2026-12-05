@@ -11,6 +11,17 @@ export const ROLE_HINTS: Record<ShareRole, string> = {
   trainer: 'Sees your workouts and programs, leaves you notes, sends you programs and can change your programs. You see every change.',
 };
 
+/** The choices under Add someone (plan 79): Trainee is the other way round, you coach them. */
+export type AddChoice = ShareRole | 'trainee';
+
+export const ADD_LABELS: Record<AddChoice, string> = { trainer: 'Trainer', viewer: 'Viewer', trainee: 'Trainee' };
+
+export const ADD_HINTS: Record<AddChoice, string> = {
+  ...ROLE_HINTS,
+  trainee:
+    'You coach them. They get an invite to share their workouts and programs with you as their Trainer. They track their workouts free, without a paid plan.',
+};
+
 /** Matches the server's limit (lib/workouts/sharing-server.ts NOTE_MAX). */
 export const NOTE_MAX_CLIENT = 2000;
 

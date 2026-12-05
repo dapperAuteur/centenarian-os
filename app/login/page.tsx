@@ -62,7 +62,7 @@ function LoginContent() {
   const supabase = createClient();
 
   const fromParam = searchParams.get('from');
-  const dashboardRedirect = fromParam && fromParam.startsWith('/') ? fromParam : '/dashboard/planner';
+  const dashboardRedirect = fromParam && fromParam.startsWith('/') ? fromParam : '/dashboard';
 
   // Handle middleware redirect with ?mfa=pending
   useEffect(() => {

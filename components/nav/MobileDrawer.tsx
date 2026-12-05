@@ -10,7 +10,7 @@ import {
   X, Lock, Bell, UserCircle, CreditCard,
   MessageCircle, Presentation, Shield, LogOut, Settings,
 } from 'lucide-react';
-import { getVisibleGroups, isItemActive } from './NavConfig';
+import { getVisibleGroups, isItemActive, isLocked } from './NavConfig';
 import { useWitusSso } from '@/lib/auth/witus-sso-client';
 import { signOutLabel } from '@/lib/auth/witus-sso';
 
@@ -24,6 +24,7 @@ interface Props {
   unreadMessages: number;
   onLogout: () => void;
   allowedModules?: string[] | null;
+  openModules?: string[] | null;
 }
 
 export default function MobileDrawer({
@@ -36,6 +37,7 @@ export default function MobileDrawer({
   unreadMessages,
   onLogout,
   allowedModules,
+  openModules,
 }: Props) {
   const pathname = usePathname();
   // Ecosystem sign-out: the label admits when Logout also ends the shared WitUS session.
@@ -124,7 +126,7 @@ export default function MobileDrawer({
                     >
                       <ItemIcon className="w-4 h-4 shrink-0" />
                       {item.label}
-                      {item.paid && !hasAccess && (
+                      {isLocked(item, hasAccess, openModules) && (
                         <Lock className="w-3 h-3 ml-auto shrink-0 text-amber-500" />
                       )}
                     </Link>

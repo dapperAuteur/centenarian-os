@@ -168,7 +168,9 @@ export async function middleware(request: NextRequest) {
     if (pathname === '/login' && request.nextUrl.searchParams.get('mfa') === 'pending') {
       return response;
     }
-    return NextResponse.redirect(new URL('/dashboard/planner', request.url));
+    // /dashboard picks a page the account can open (plan 79): /dashboard/planner
+    // needs a paid plan, so a free account went to /pricing and round again.
+    return NextResponse.redirect(new URL('/dashboard', request.url));
   }
 
   return response;

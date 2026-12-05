@@ -17,10 +17,23 @@ import { exportWorkouts } from './export-server';
 import { parseWorkoutImport } from './import-format';
 import { importWorkouts, listPrograms, loadProgram, saveProgram, type ProgramView, type SavedProgram } from './program-server';
 import { loadSession, type Outcome, type SessionView } from './session-server';
-import { describeProgramChange, isRole, lastWeekStart, maskDays, weekCounts, type ShareRole } from './sharing-rules';
+import {
+  INVITE_DAILY_LIMIT,
+  INVITE_DAILY_NEW_EMAIL_LIMIT,
+  describeProgramChange,
+  isAddChoice,
+  isRole,
+  lastWeekStart,
+  maskDays,
+  weekCounts,
+  type AddChoice,
+  type ShareRole,
+} from './sharing-rules';
 import { SHARING_NOT_READY, sharingReady } from './sharing-ready';
 import { people, type Person } from './people-server';
 import { claimOffersByEmail, notifyOffer } from './send-copy-server';
+import { INVITES_NOT_READY, incomingInvites, invitesReady, notifyShare, shareStatus, type InviteView } from './share-invites-server';
+import { mailConfigured } from '@/lib/email/send-mail';
 import type { SendKind } from './send-copy-rules';
 
 type Row = Record<string, unknown>;
@@ -34,6 +47,7 @@ const todayOf = (v: unknown) => (isDate(v) ? v : new Date().toISOString().slice(
 
 export type { ShareRole } from './sharing-rules';
 export type { Person } from './people-server';
+export type { InviteView } from './share-invites-server';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const NOTE_MAX = 2000;
@@ -46,48 +60,146 @@ export interface ShareView {
   visible_from: string | null;
   created_at: string;
   member: Person;
+  /** No account uses their email yet: it waits until they sign up with it (plan 79). */
+  waiting_signup: boolean;
 }
 
-export async function listShares(db: SupabaseClient, ownerId: string): Promise<Outcome<{ ready: boolean; shares: ShareView[] }>> {
+/** A Trainee invite you sent that has not been accepted yet (plan 79). */
+export interface TraineeInviteView {
+  id: string;
+  trainee: Person;
+  /** False when no account uses their email yet. */
+  has_account: boolean;
+  created_at: string;
+}
+
+export async function listShares(
+  db: SupabaseClient,
+  ownerId: string,
+): Promise<Outcome<{ ready: boolean; invites_ready: boolean; shares: ShareView[]; trainee_invites: TraineeInviteView[] }>> {
   const { data, error } = await db.from('workout_shares').select('*').eq('owner_id', ownerId).order('created_at', { ascending: true });
-  if (error) return (await sharingReady(db)) ? fail(500, 'Could not load who you share with') : { ok: true, value: { ready: false, shares: [] } };
-  const rows = (data ?? []) as Row[];
-  const names = await people(db, rows.map((r) => String(r.member_id)));
+  if (error) {
+    return (await sharingReady(db))
+      ? fail(500, 'Could not load who you share with')
+      : { ok: true, value: { ready: false, invites_ready: false, shares: [], trainee_invites: [] } };
+  }
+  // Pending rows with you as owner are Trainee invites to you: they show under Shared with you, not here.
+  const rows = ((data ?? []) as Row[]).filter((r) => shareStatus(r) === 'active');
+  const ready = await invitesReady(db);
+  const sent = ready
+    ? ((await db.from('workout_shares').select('*').eq('member_id', ownerId).eq('status', 'pending').order('created_at', { ascending: true })).data ?? []) as Row[]
+    : [];
+  const names = await people(db, [...rows.map((r) => String(r.member_id)), ...sent.map((r) => String(r.owner_id))]);
+  const personOf = (id: unknown, email: unknown): Person =>
+    str(id) ? names.get(String(id)) ?? { id: String(id), name: 'A CentenarianOS member', email: null } : { id: '', name: str(email) ?? 'Someone', email: str(email) };
   return {
     ok: true,
     value: {
       ready: true,
+      invites_ready: ready,
       shares: rows.map((r) => ({
         id: String(r.id),
         role: isRole(r.role) ? r.role : 'viewer',
         visible_from: str(r.visible_from),
         created_at: String(r.created_at),
-        member: names.get(String(r.member_id)) ?? { id: String(r.member_id), name: 'A CentenarianOS member', email: null },
+        member: personOf(r.member_id, r.member_email),
+        waiting_signup: !str(r.member_id),
+      })),
+      trainee_invites: sent.map((r) => ({
+        id: String(r.id),
+        trainee: personOf(r.owner_id, r.owner_email),
+        has_account: !!str(r.owner_id),
+        created_at: String(r.created_at),
       })),
     },
   };
 }
 
-/** Body: { email, role, from_today?: boolean, today?: YYYY-MM-DD }. */
-export async function addShare(db: SupabaseClient, ownerId: string, body: Row): Promise<Outcome<{ id: string }>> {
+export interface AddResult {
+  id: string;
+  choice: AddChoice;
+  /** False when no account uses the email yet: it waits until they sign up with it. */
+  has_account: boolean;
+  emailed: boolean;
+  /** False when Resend is not set up, so no email could go. */
+  mail_configured: boolean;
+}
+
+/** How many rows this account created in the last 24 hours, and how many of them to emails with no account. */
+async function invitesToday(db: SupabaseClient, userId: string): Promise<{ all: number; newEmails: number }> {
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const { data } = await db.from('workout_shares').select('*').eq('invited_by', userId).gte('created_at', since).limit(INVITE_DAILY_LIMIT + 1);
+  const rows = (data ?? []) as Row[];
+  return { all: rows.length, newEmails: rows.filter((r) => !str(r.owner_id) || !str(r.member_id)).length };
+}
+
+/**
+ * Body: { email, role: 'trainer' | 'viewer' | 'trainee', from_today?: boolean, today?: YYYY-MM-DD }.
+ * Trainer and Viewer share your training with them at once. Trainee invites
+ * them to share theirs with you as their Trainer; nothing is shared until they
+ * accept. An email with no account yet waits until someone signs up with it
+ * (migration 244). Every choice emails them, through Resend when it is set up.
+ */
+export async function addShare(db: SupabaseClient, userId: string, body: Row): Promise<Outcome<AddResult>> {
   if (!(await sharingReady(db))) return notReady();
   const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
-  if (!EMAIL.test(email) || email.length > 254) return fail(400, 'Type the email address they use to sign in to CentenarianOS.');
-  if (!isRole(body.role)) return fail(400, 'Choose Viewer or Trainer.');
-  const { data: memberId, error } = await db.rpc('workout_find_user_by_email', { p_email: email });
+  if (!EMAIL.test(email) || email.length > 254) return fail(400, 'Type their email address.');
+  const choice = body.role;
+  if (!isAddChoice(choice)) return fail(400, 'Choose Trainer, Viewer or Trainee.');
+  const { data: found, error } = await db.rpc('workout_find_user_by_email', { p_email: email });
   if (error) return fail(500, 'Could not look up that email. Try again.');
-  if (!memberId) {
-    return fail(404, 'No CentenarianOS account uses that email. Ask them to sign up (a free account is enough), then add them again.', 'no_account');
+  const otherId = typeof found === 'string' && found ? found : null;
+  if (otherId === userId) return fail(400, 'That is your own email. Add the person you want to share with.');
+
+  const ready = await invitesReady(db);
+  if (!ready && (choice === 'trainee' || !otherId)) {
+    return otherId ? fail(409, INVITES_NOT_READY, 'invites_not_ready') : fail(404, 'No CentenarianOS account uses that email yet, and inviting someone without one is not switched on yet (migration 244). Ask them to sign up, then add them again.', 'no_account');
   }
-  if (memberId === ownerId) return fail(400, 'That is your own email. Add the person you want to share with.');
-  const { data, error: insertError } = await db
-    .from('workout_shares')
-    .insert({ owner_id: ownerId, member_id: memberId, role: body.role, visible_from: body.from_today === true ? todayOf(body.today) : null })
-    .select('id')
-    .maybeSingle();
-  if (insertError?.code === '23505') return fail(409, 'You already share with them. Change their role in the list below.', 'already_shared');
+  if (ready) {
+    const today = await invitesToday(db, userId);
+    if (today.all >= INVITE_DAILY_LIMIT) return fail(409, `You can add up to ${INVITE_DAILY_LIMIT} people a day. Try again tomorrow.`, 'daily_limit');
+    if (!otherId && today.newEmails >= INVITE_DAILY_NEW_EMAIL_LIMIT) {
+      return fail(409, `You can invite up to ${INVITE_DAILY_NEW_EMAIL_LIMIT} emails without an account a day. Try again tomorrow.`, 'daily_limit');
+    }
+  }
+
+  const trainee = choice === 'trainee';
+  const row: Row = trainee
+    ? { owner_id: otherId, owner_email: otherId ? null : email, member_id: userId, role: 'trainer', status: 'pending', visible_from: null }
+    : { owner_id: userId, member_id: otherId, member_email: otherId ? null : email, role: choice, visible_from: body.from_today === true ? todayOf(body.today) : null };
+  if (ready) row.invited_by = userId;
+  else {
+    delete row.member_email;
+    delete row.owner_email;
+  }
+  const { data, error: insertError } = await db.from('workout_shares').insert(row).select('id').maybeSingle();
+  if (insertError?.code === '23505') {
+    return fail(
+      409,
+      trainee ? 'They already share their training with you, or an invite is waiting for them.' : 'You already share with them. Change their role in the list below.',
+      'already_shared',
+    );
+  }
   if (insertError || !data) return fail(500, 'Could not add them. Try again.');
-  return { ok: true, value: { id: String((data as Row).id) } };
+  const id = String((data as Row).id);
+  const emailed = await notifyShare(db, { shareId: id, choice, senderId: userId, recipientId: otherId, recipientEmail: email });
+  return { ok: true, value: { id, choice, has_account: !!otherId, emailed, mail_configured: mailConfigured() } };
+}
+
+/** The trainee accepts a Trainee invite: their training is shared with the trainer from now on. */
+export async function acceptInvite(db: SupabaseClient, ownerId: string, shareId: string): Promise<Outcome<{ accepted: true }>> {
+  if (!isUuid(shareId)) return fail(404, 'That invite was not found.');
+  if (!(await invitesReady(db))) return fail(409, INVITES_NOT_READY, 'invites_not_ready');
+  const { data, error } = await db
+    .from('workout_shares')
+    .update({ status: 'active', updated_at: new Date().toISOString() })
+    .eq('id', shareId)
+    .eq('owner_id', ownerId)
+    .eq('status', 'pending')
+    .select('id');
+  if (error) return fail(500, 'Could not accept the invite. Try again.');
+  if (!data || data.length === 0) return fail(404, 'That invite was not found, or you already answered it.');
+  return { ok: true, value: { accepted: true } };
 }
 
 /** Body: { role }. */
@@ -133,12 +245,14 @@ export async function accessTo(db: SupabaseClient, memberId: string, ownerId: st
   if (!isUuid(ownerId)) return fail(404, 'Nothing is shared with you from that account.');
   const { data, error } = await db
     .from('workout_shares')
-    .select('id, role, visible_from')
+    // '*' so status (migration 244) comes along once it exists.
+    .select('*')
     .eq('owner_id', ownerId)
     .eq('member_id', memberId)
     .maybeSingle();
   if (error) return (await sharingReady(db)) ? fail(500, 'Could not check what is shared with you') : notReady();
-  if (!data) return fail(404, 'Nothing is shared with you from that account.');
+  // A Trainee invite not yet accepted shares nothing.
+  if (!data || shareStatus(data as Row) !== 'active') return fail(404, 'Nothing is shared with you from that account.');
   const row = data as Row;
   const role = isRole(row.role) ? row.role : 'viewer';
   if (need === 'trainer' && role !== 'trainer') return forbidden('Only a Trainer can do this. Ask them to change your role to Trainer.');
@@ -169,7 +283,8 @@ export interface ClientSummary {
 export async function listClients(db: SupabaseClient, memberId: string, todayInput?: unknown): Promise<Outcome<{ ready: boolean; clients: ClientSummary[] }>> {
   const { data, error } = await db.from('workout_shares').select('*').eq('member_id', memberId).order('created_at', { ascending: true });
   if (error) return (await sharingReady(db)) ? fail(500, 'Could not load what is shared with you') : { ok: true, value: { ready: false, clients: [] } };
-  const shares = (data ?? []) as Row[];
+  // A Trainee invite not yet accepted shares nothing (plan 79).
+  const shares = ((data ?? []) as Row[]).filter((r) => shareStatus(r) === 'active' && str(r.owner_id));
   const today = todayOf(todayInput);
   const lastWeek = lastWeekStart(today);
   const names = await people(db, shares.map((s) => String(s.owner_id)));
@@ -486,7 +601,9 @@ export interface TrainerInbox {
   offers: OfferView[];
   notes: TrainerNoteView[];
   changes: ChangeView[];
-  /** Pending programs, and notes and changes not marked as seen. */
+  /** Trainee invites: people who want to coach you (plan 79). */
+  invites: InviteView[];
+  /** Pending programs and invites, and notes and changes not marked as seen. */
   unseen: number;
 }
 
@@ -501,11 +618,12 @@ export async function loadInbox(db: SupabaseClient, ownerId: string): Promise<Ou
     .order('created_at', { ascending: false })
     .limit(30);
   if (error) {
-    return (await sharingReady(db)) ? fail(500, 'Could not load what your trainers sent') : { ok: true, value: { ready: false, offers: [], notes: [], changes: [], unseen: 0 } };
+    return (await sharingReady(db)) ? fail(500, 'Could not load what your trainers sent') : { ok: true, value: { ready: false, offers: [], notes: [], changes: [], invites: [], unseen: 0 } };
   }
-  const [{ data: changeRows }, notes] = await Promise.all([
+  const [{ data: changeRows }, notes, invites] = await Promise.all([
     db.from('workout_trainer_changes').select('*').eq('owner_id', ownerId).order('created_at', { ascending: false }).limit(50),
     notesFor(db, { owner_id: ownerId }),
+    incomingInvites(db, ownerId),
   ]);
   const offersRaw = (offerRows ?? []) as Row[];
   const changesRaw = (changeRows ?? []) as Row[];
@@ -530,8 +648,11 @@ export async function loadInbox(db: SupabaseClient, ownerId: string): Promise<Ou
     trainer: names.get(String(c.trainer_id)) ?? null,
   }));
   const unseen =
-    offers.filter((o) => o.status === 'pending').length + notes.filter((n) => !n.seen_at).length + changes.filter((c) => !c.seen_at).length;
-  return { ok: true, value: { ready: true, offers, notes, changes, unseen } };
+    offers.filter((o) => o.status === 'pending').length +
+    invites.length +
+    notes.filter((n) => !n.seen_at).length +
+    changes.filter((c) => !c.seen_at).length;
+  return { ok: true, value: { ready: true, offers, notes, changes, invites, unseen } };
 }
 
 /** Marks every note and change as seen. Pending programs stay until accepted or declined. */

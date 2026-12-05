@@ -5,7 +5,8 @@
 // (plan 78; their notice email links here), and everyone who shares their
 // workouts with you, as their Viewer or Trainer, with their last workout, this
 // week and last week, and their current program. A free account can open this
-// page (plan 72 Q5).
+// page (plan 72 Q5). Trainee invites, from someone who wants to coach you, are
+// answered here too (plan 79); accepting one, or a copy, opens Workouts free.
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -14,7 +15,8 @@ import { todayLocal } from '@/lib/dates/local';
 import { useTrackPageView } from '@/lib/hooks/useTrackPageView';
 import { ROLE_LABELS, formatDay } from '@/components/workouts/sharing/labels';
 import ReceivedOffers from '@/components/workouts/sharing/ReceivedOffers';
-import type { ClientSummary, OfferView } from '@/lib/workouts/sharing-server';
+import TraineeInvites from '@/components/workouts/sharing/TraineeInvites';
+import type { ClientSummary, InviteView, OfferView } from '@/lib/workouts/sharing-server';
 
 export default function SharedTrainingPage() {
   useTrackPageView('workouts', '/dashboard/shared-training');
@@ -23,14 +25,17 @@ export default function SharedTrainingPage() {
   const [error, setError] = useState('');
   const [clients, setClients] = useState<ClientSummary[]>([]);
   const [offers, setOffers] = useState<OfferView[]>([]);
+  const [invites, setInvites] = useState<InviteView[]>([]);
   // Keep the section after the last one is answered, so its message stays.
   const [hadOffers, setHadOffers] = useState(false);
 
   const loadOffers = useCallback(async () => {
     const data = await fetch('/api/workouts/inbox').then((r) => (r.ok ? r.json() : null)).catch(() => null);
     const pending = ((data?.offers ?? []) as OfferView[]).filter((o) => o.status === 'pending');
+    const waiting = (data?.invites ?? []) as InviteView[];
     setOffers(pending);
-    if (pending.length > 0) setHadOffers(true);
+    setInvites(waiting);
+    if (pending.length > 0 || waiting.length > 0) setHadOffers(true);
   }, []);
 
   useEffect(() => {
@@ -67,8 +72,11 @@ export default function SharedTrainingPage() {
       {hadOffers && (
         <section aria-labelledby="sent-to-you" className="bg-white border border-gray-200 rounded-2xl p-4 sm:p-6 space-y-3">
           <h2 id="sent-to-you" className="text-base font-semibold text-gray-900">Sent to you</h2>
+          <TraineeInvites invites={invites} onChanged={loadOffers} />
           <ReceivedOffers offers={offers} onChanged={loadOffers} />
-          <p className="text-xs text-gray-600">What you accept goes in Workouts. Logging workouts needs a CentenarianOS plan.</p>
+          <p className="text-xs text-gray-600">
+            What you accept goes in Workouts, where you track your workouts and see your history and progress. That is free, without a paid plan.
+          </p>
         </section>
       )}
 

@@ -10,7 +10,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useState, useEffect } from 'react';
 import { Lock, UserCircle } from 'lucide-react';
-import { getVisibleGroups, isGroupActive, isItemActive } from './NavConfig';
+import { getVisibleGroups, isGroupActive, isItemActive, isLocked } from './NavConfig';
 import BottomSheet from './BottomSheet';
 import MeSheet from './MeSheet';
 import type { DesktopNavProps } from './DesktopNav';
@@ -23,6 +23,7 @@ export default function MobileBottomBar({
   unreadMessages,
   onLogout,
   allowedModules,
+  openModules,
   onSheetOpen,
   registerSheetClose,
 }: Omit<DesktopNavProps, 'subLoading'> & {
@@ -125,7 +126,7 @@ export default function MobileBottomBar({
                 >
                   <ItemIcon className="w-5 h-5 shrink-0" />
                   {item.label}
-                  {item.paid && !hasAccess && (
+                  {isLocked(item, hasAccess, openModules) && (
                     <Lock className="w-3.5 h-3.5 ml-auto shrink-0 text-amber-500" />
                   )}
                 </Link>
