@@ -71,7 +71,7 @@ When a change adds, alters, or removes an app feature, update the affected docs 
 
 ---
 
-<!-- BEGIN:witus-shared-rules v11 -->
+<!-- BEGIN:witus-shared-rules v12 -->
 <!-- MANAGED BLOCK — do not edit by hand. Source: gemini/witus/docs/shared-rules.md.
      Update the source, then run `node scripts/sync-claude-rules.mjs` in the witus repo. -->
 
@@ -221,14 +221,18 @@ Every repo deployed on Vercel with a Neon database through the Vercel-managed in
 
 **Claude's part:** when a session adds a Neon database to a repo, it adds the workflow in the same change and files the variable/secret step as an operator task. When a session sees preview branches older than the PR that made them (`npx neonctl branches list --project-id <id>`), it lists them for BAM instead of assuming the integration cleaned up. Source for the Neon behavior: https://neon.com/docs/guides/vercel-branch-cleanup (read 2026-10-15).
 
-## Email rule — Mailgun is the ecosystem mailer, never Resend
+## Email rule — Mailgun for witus.online apps; CentenarianOS uses Resend
 
-Every app that sends email uses **Mailgun** (env `MAILGUN_API_KEY`, `MAILGUN_DOMAIN`; witus-inbox is the
-reference). Never add Resend as a dependency, and never name it in a PRD, brief, README, CLAUDE.md or cloud
-prompt. When a doc in front of you says Resend, fix it in the same change. Two apps still send through Resend
-(flashlearn-ai and centenarian-os, 2026-10-23): move them to Mailgun the next time a session touches their email
-code. **Why:** Create.WitUS's PRD, CLAUDE.md and README kept specifying Resend after Mailgun was chosen, so the
-wrong mailer resurfaced in later sessions (BAM, 2026-10-23: "ensure we don't have this error again").
+Apps that send from the witus.online domain use **Mailgun** (env `MAILGUN_API_KEY`, `MAILGUN_DOMAIN`;
+witus-inbox is the reference), because Mailgun sends from that domain. **Exception: CentenarianOS** sends
+through **Resend** from centenarianos.com (env `RESEND_API_KEY`, `RESEND_FROM_EMAIL`), BAM's choice of
+2026-12-05, to show a second tool in the ecosystem: keep it on Resend and do not move it to Mailgun. In every
+other app, never add Resend as a dependency, and never name it in a PRD, brief, README, CLAUDE.md or cloud
+prompt; when a doc for another app says Resend, fix it in the same change. flashlearn-ai still sends through
+Resend (2026-10-23): move it to Mailgun the next time a session touches its email code. **Why:** Create.WitUS's
+PRD, CLAUDE.md and README kept specifying Resend after Mailgun was chosen, so the wrong mailer resurfaced in
+later sessions (BAM, 2026-10-23: "ensure we don't have this error again"); CentenarianOS is the one deliberate
+exception (BAM, 2026-12-05: "I'd like to use resend for this repo to show use of different tools in ecosystem").
 
 ## Post-deploy automation rule: no step after a deploy is run by hand
 
@@ -303,4 +307,4 @@ default Neon+Drizzle+pnpm+Vitest stack) are consolidated in `gemini/witus/docs/s
 Read it before writing UI or API code. Two repos are grandfathered on Supabase+Jest and documented
 there as exceptions.
 
-<!-- END:witus-shared-rules v11 -->
+<!-- END:witus-shared-rules v12 -->
