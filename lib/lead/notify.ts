@@ -3,8 +3,12 @@
 // capture, download) to the WitUS Inbox, reusing the same HMAC-signed contract as the
 // feedback mirror. Never throws: a down/unconfigured Inbox must not break the user
 // action. Call via Next `after()` so it never blocks the response.
+//
+// Goes through deliverToInbox (lib/inbox-deliver.ts), which shapes the submission to the
+// Inbox's rules and logs a refusal (form_type and HTTP status only). Before 2026-12-09 a
+// refusal here was thrown away without a log line.
 
-import { sendToInbox } from '@/lib/inbox-sender';
+import { deliverToInbox, type DeliverOptions, type DeliverOutcome } from '../inbox-deliver.ts';
 
 export type LeadFormType =
   | 'cent-enrollment'
@@ -16,25 +20,15 @@ export async function notifyLead(
   formType: LeadFormType,
   payload: Record<string, unknown>,
   submitterEmail?: string | null,
-): Promise<void> {
-  const inboxUrl = process.env.INBOX_INGEST_URL;
-  const sourceSlug = process.env.INBOX_SOURCE_SLUG;
-  const hmacSecret = process.env.INBOX_INGEST_SECRET;
-  // Side-channel only. Skip silently if the Inbox is not configured.
-  if (!inboxUrl || !sourceSlug || !hmacSecret) return;
-
-  try {
-    await sendToInbox({
-      inboxUrl,
-      sourceSlug,
-      hmacSecret,
-      submission: {
-        form_type: formType,
-        ...(submitterEmail ? { submitter_email: submitterEmail } : {}),
-        payload,
-      },
-    });
-  } catch {
-    // never throw
-  }
+  /** Tests only: a fake send, env or logger. */
+  deps: Omit<DeliverOptions, 'tag'> = {},
+): Promise<DeliverOutcome> {
+  return deliverToInbox(
+    {
+      form_type: formType,
+      ...(submitterEmail ? { submitter_email: submitterEmail } : {}),
+      payload,
+    },
+    { ...deps, tag: 'lead-notify' },
+  );
 }

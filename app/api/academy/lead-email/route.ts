@@ -7,9 +7,9 @@ import { createClient as createServiceClient } from '@supabase/supabase-js';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import { LEAD_SESSION_COOKIE } from '@/lib/lead/session';
 import { notifyLead } from '@/lib/lead/notify';
+import { checkLeadEmail } from '@/lib/lead/lead-email';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function getDb() {
   return createServiceClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
@@ -19,10 +19,13 @@ export async function POST(request: NextRequest) {
   let body: Record<string, unknown> = {};
   try { body = await request.json(); } catch { /* tolerate */ }
 
-  const email = String(body.email ?? '').trim().toLowerCase();
-  if (!email || !EMAIL.test(email) || email.length > 254) {
-    return NextResponse.json({ error: 'A valid email is required' }, { status: 400 });
+  // The WitUS Inbox's own rule (lib/lead/lead-email.ts), so an address the app stores is one the
+  // Inbox accepts when the notice is forwarded.
+  const checked = checkLeadEmail(body.email);
+  if (!checked.ok) {
+    return NextResponse.json({ error: checked.error }, { status: 400 });
   }
+  const email = checked.email;
   const sourceDocument = body.source_document ? String(body.source_document).slice(0, 200) : null;
   const courseId = UUID.test(String(body.course_id ?? '')) ? String(body.course_id) : null;
   const sessionId = request.cookies.get(LEAD_SESSION_COOKIE)?.value || (body.session_id ? String(body.session_id).slice(0, 100) : null);
