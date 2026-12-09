@@ -8,8 +8,9 @@
 // this never throws, and an unconfigured Inbox is a quiet no-op. Call it from Next's `after()`
 // so it never blocks the response.
 //
-// Logging: at most the form_type and the HTTP status of a refusal, or the error's class name
-// when the send throws. Never the email, a name, the payload, an IP address or a user agent.
+// Logging: the form_type and the HTTP status only (null when the send threw before the Inbox
+// answered; the message says which). Never the email, a name, the payload, the Inbox's response
+// body, the thrown error, an IP address or a user agent.
 
 import { sendToInbox, type SendArgs, type SendResult } from './inbox-sender.ts';
 import { toInboxContract, type InboxSubmission } from './inbox-contract.ts';
@@ -49,11 +50,12 @@ export async function deliverToInbox(
       http_status: result.status,
     });
     return 'refused';
-  } catch (err) {
-    logError(`[${options.tag}] Inbox send failed`, {
+  } catch {
+    // No response from the Inbox (network error, DNS, a thrown fetch). Nothing from the error
+    // is logged: its message can carry the URL or other request details.
+    logError(`[${options.tag}] Inbox send failed with no response`, {
       form_type: shaped.form_type,
       http_status: null,
-      error: err instanceof Error ? err.name : 'UnknownError',
     });
     return 'error';
   }

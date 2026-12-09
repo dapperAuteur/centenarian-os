@@ -102,7 +102,11 @@ test('the visitor message is plain: no em or en dash, no exclamation point', () 
 
 test('the lead-email route checks with checkLeadEmail, not the old loose regex', () => {
   const src = read('app/api/academy/lead-email/route.ts');
-  assert.match(src, /checkLeadEmail\(body\.email\)/);
+  assert.match(src, /const checked = checkLeadEmail\(body\.email\);/);
+  // A failed check answers 400 with the visitor message, and only the checked address is used.
+  assert.match(src, /if \(!checked\.ok\) \{\s*return NextResponse\.json\(\{ error: checked\.error \}, \{ status: 400 \}\);\s*\}/);
+  assert.match(src, /const email = checked\.email;/);
+  assert.doesNotMatch(src, /body\.email\b(?!\))/);
   assert.doesNotMatch(src, /\[\^\\s@\]\+@/);
   // The row is still written for every accepted address.
   assert.match(src, /from\('lead_emails'\)\.insert/);
@@ -209,9 +213,9 @@ test('deliverToInbox logs a refusal and a thrown send with form_type and status 
 
   assert.deepEqual(logs, [
     ['[lead-notify] Inbox refused the submission', { form_type: 'cent-lead-email', http_status: 400 }],
-    ['[lead-notify] Inbox send failed', { form_type: 'cent-lead-email', http_status: null, error: 'TypeError' }],
+    ['[lead-notify] Inbox send failed with no response', { form_type: 'cent-lead-email', http_status: null }],
   ]);
-  assert.doesNotMatch(JSON.stringify(logs), /sam@example\.com|s1/);
+  assert.doesNotMatch(JSON.stringify(logs), /sam@example\.com|s1|TypeError|fetch failed/);
 });
 
 // ─── notifyLead and the feedback mirror, end to end with a fake Inbox ────────

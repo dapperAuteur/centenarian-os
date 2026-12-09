@@ -31,8 +31,9 @@ One bad field and the Inbox answers 400 to the whole submission, so the copy is 
   out a blank name or an email the Inbox would refuse (the submission still arrives without it), caps
   `form_type` at 120 and a name at 255, and drops an unknown `priority`.
 - **Logging.** A refusal is logged as `[<tag>] Inbox refused the submission` with `form_type` and
-  `http_status`; a send that throws is logged with `form_type` and the error's class name. Never the
-  email, a name, the payload, an IP address or a user agent.
+  `http_status`; a send that throws before the Inbox answers is logged as `[<tag>] Inbox send failed
+  with no response` with `form_type` and `http_status: null`. Nothing else: never the email, a name,
+  the payload, the Inbox's response body, the thrown error, an IP address or a user agent.
 - **Checking at the door.** The optional email at a free download (`POST /api/academy/lead-email`)
   is checked with the Inbox's own rule (`checkLeadEmail`, `lib/lead/lead-email.ts`). An address the
   Inbox would refuse gets a 400 with "Please enter a valid email address, like name@example.com.",
