@@ -205,7 +205,7 @@ const MODULE_CONFIGS: Record<string, ModuleConfig> = {
     apiEndpoint: '/api/workouts/logs/import',
     templateUrl: '/templates/workouts-import-template.csv',
     instructions:
-      'Upload workout logs. Required: name (workout name), date. Rows with the same name + date are grouped into one workout with multiple exercises. Each row becomes one exercise. A workout you already logged under the same name that day is skipped, so importing a file twice adds nothing. Optional columns: purpose (semicolon-separated), overall_feeling (1-5), RPE (1-10), tempo (e.g. 3-1-2-0), boolean flags (true/false), and set_detail for each set of an exercise, written as "W1: 95 lb x 10; 1: 185 lb x 8; 2: 185 lb x 7 @9" (W marks a warm-up set, @ is effort). A file from Export on the Workouts page imports as it is.',
+      'Upload workout logs. Required: name (workout name), date. Rows with the same name + date are grouped into one workout with multiple exercises. Each row becomes one exercise. A workout you already logged under the same name that day is skipped, so importing a file twice adds nothing. Optional columns: purpose (semicolon-separated), overall_feeling (1-5), RPE (1-10), tempo (e.g. 3-1-2-0), boolean flags (true/false), and set_detail for each set of an exercise, written as "W1: 95 lb x 10; 1: 185 lb x 8; 2: 185 lb x 7 @9" (W marks a warm-up set, @ is effort). A file from Export on the Workouts page imports as it is. Optional external_id and start_time (a time with a zone, like 2026-01-05T14:30:00Z) come from a device: a workout whose external_id is already stored is skipped whatever its name. The Garmin export converter writes both.',
     dryRun: true,
     options: [
       {
@@ -233,6 +233,8 @@ const MODULE_CONFIGS: Record<string, ModuleConfig> = {
       { key: 'workout_notes', label: 'Workout Notes' },
       { key: 'warmup_notes', label: 'Warmup Notes' },
       { key: 'cooldown_notes', label: 'Cooldown Notes' },
+      { key: 'external_id', label: 'External ID (device key)' },
+      { key: 'start_time', label: 'Start Time (with zone)' },
     ],
     previewColumns: ['date', 'name', 'exercise_name', 'sets_completed', 'reps_completed', 'weight_lbs'],
   },

@@ -11,16 +11,34 @@
 // A file from the workout export imports as it is: its headers are renamed
 // (lib/workouts/csv-sets.ts), and a "Set Detail" cell becomes per-set rows,
 // with the exercise's one-line summary taken from those sets.
+//
+// Optional columns external_id and start_time (the Garmin export converter
+// writes both) go into workout_logs.external_id and started_at. A workout whose
+// external_id is already stored is skipped whatever its name (migration 224's
+// unique key), so a Garmin workout imported by scripts/import-garmin-workouts.mjs
+// or renamed in Garmin is not added again.
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createServiceClient } from '@supabase/supabase-js';
 import { MAX_IMPORT_ROWS, validateDate } from '@/lib/csv/helpers';
 import { FitnessImportError } from '@/lib/fitness-import/db';
-import { describeWorkoutCounts, loadLoggedWorkouts, splitLoggedWorkouts } from '@/lib/fitness-import/workouts';
+import {
+  cleanExternalId,
+  cleanStartTime,
+  describeWorkoutCounts,
+  loadLoggedWorkouts,
+  splitLoggedWorkouts,
+  splitStoredExternalIds,
+} from '@/lib/fitness-import/workouts';
+import { chunk } from '@/lib/fitness-import/db';
 import { decodeSetDetail, normalizeWorkoutCsvRow, type CsvSet } from '@/lib/workouts/csv-sets';
 import { rollupSets } from '@/lib/workouts/prescription';
 import { NOT_READY_MESSAGE, perSetReady } from '@/lib/workouts/session-server';
+
+// Workouts are saved one at a time (each with its exercises and sets), so a
+// large file needs more than the default function time.
+export const maxDuration = 300;
 
 function getDb() {
   return createServiceClient(
@@ -67,6 +85,8 @@ interface ParsedRow {
   notes: string | null;
   warmup_notes: string | null;
   cooldown_notes: string | null;
+  external_id: string | null;
+  started_at: string | null;
   exercise: ParsedExercise | null;
 }
 
@@ -156,6 +176,12 @@ export async function POST(request: NextRequest) {
 
     const purpose = row.purpose ? row.purpose.split(';').map((s: string) => s.trim()).filter(Boolean) : [];
     const overallFeeling = parseInt10(row.overall_feeling);
+    const externalId = cleanExternalId(row.external_id);
+    if (row.external_id?.trim() && !externalId) errors.push(`Row ${i + 1}: external_id is too long and was left out`);
+    const startedAt = cleanStartTime(row.start_time);
+    if (row.start_time?.trim() && !startedAt) {
+      errors.push(`Row ${i + 1}: start_time was not read (use a time with a zone, like 2026-01-05T14:30:00Z) and was left out`);
+    }
 
     parsed.push({
       name,
@@ -167,6 +193,8 @@ export async function POST(request: NextRequest) {
       notes: row.workout_notes?.trim() || (!exerciseName ? (row.notes?.trim() || null) : null),
       warmup_notes: row.warmup_notes?.trim() || null,
       cooldown_notes: row.cooldown_notes?.trim() || null,
+      external_id: externalId,
+      started_at: startedAt,
       exercise,
     });
   }
@@ -186,6 +214,8 @@ export async function POST(request: NextRequest) {
     notes: string | null;
     warmup_notes: string | null;
     cooldown_notes: string | null;
+    external_id: string | null;
+    started_at: string | null;
     exercises: ParsedExercise[];
   }>();
 
@@ -200,6 +230,8 @@ export async function POST(request: NextRequest) {
       if (!existing.cooldown_notes && p.cooldown_notes) existing.cooldown_notes = p.cooldown_notes;
       if (p.purpose.length > 0 && existing.purpose.length === 0) existing.purpose = p.purpose;
       if (!existing.overall_feeling && p.overall_feeling) existing.overall_feeling = p.overall_feeling;
+      if (!existing.external_id && p.external_id) existing.external_id = p.external_id;
+      if (!existing.started_at && p.started_at) existing.started_at = p.started_at;
       if (p.exercise) existing.exercises.push(p.exercise);
     } else {
       groups.set(key, {
@@ -211,6 +243,8 @@ export async function POST(request: NextRequest) {
         notes: p.notes,
         warmup_notes: p.warmup_notes,
         cooldown_notes: p.cooldown_notes,
+        external_id: p.external_id,
+        started_at: p.started_at,
         exercises: p.exercise ? [p.exercise] : [],
       });
     }
@@ -227,8 +261,21 @@ export async function POST(request: NextRequest) {
     }
     throw error;
   }
-  const { toInsert, alreadyLogged } = splitLoggedWorkouts([...groups.values()], existingLogs, allowRepeats);
-  const repeats = new Set(alreadyLogged);
+  // A workout whose external_id is already stored is skipped first, even with allowRepeats.
+  const fileIds = [...new Set([...groups.values()].map((g) => g.external_id).filter((v): v is string => !!v))];
+  const storedIds = new Set<string>();
+  for (const ids of chunk(fileIds, 100)) {
+    const { data, error } = await db.from('workout_logs').select('external_id').eq('user_id', user.id).in('external_id', ids);
+    if (error) {
+      return NextResponse.json({ error: `Could not read the workouts already imported: ${error.message}` }, { status: 500 });
+    }
+    for (const r of (data ?? []) as Array<{ external_id: string | null }>) if (r.external_id) storedIds.add(r.external_id);
+  }
+  const { fresh, stored } = splitStoredExternalIds([...groups.values()], storedIds);
+  const split = splitLoggedWorkouts(fresh, existingLogs, allowRepeats);
+  const toInsert = split.toInsert;
+  const alreadyLogged = [...stored, ...split.alreadyLogged];
+  const repeats = new Set(split.alreadyLogged);
   const counts = { inserted: 0, already_logged: alreadyLogged.length, imported_anyway: 0, invalid: skipped };
 
   if (dryRun) {
@@ -298,10 +345,18 @@ export async function POST(request: NextRequest) {
         cooldown_notes: group.cooldown_notes,
         purpose: group.purpose.length > 0 ? group.purpose : [],
         overall_feeling: group.overall_feeling,
+        // Named only when the file has them, so a file without these columns imports as before.
+        ...(group.external_id ? { external_id: group.external_id } : {}),
+        ...(group.started_at ? { started_at: group.started_at } : {}),
       })
       .select('id')
       .single();
 
+    if (logErr?.code === '23505' && group.external_id) {
+      // Stored since the check above (two imports at once): already there, not an error.
+      counts.already_logged += 1;
+      continue;
+    }
     if (logErr || !log) {
       errors.push(`Failed to insert workout "${group.name}" on ${group.date}: ${logErr?.message}`);
       continue;
