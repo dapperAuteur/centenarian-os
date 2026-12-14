@@ -3,6 +3,10 @@
 // components/academy/QuizPlayer.tsx
 // Interactive quiz component: one question at a time, immediate feedback,
 // score summary, retry support. Used within the lesson player for quiz-type lessons.
+//
+// Students receive questions without their answers (lib/academy/quiz.ts), so
+// "Check Answer" asks the server (.../quiz/check) whether the answer is right
+// and gets the correct option and explanation for that question only.
 
 import { useState, useEffect } from 'react';
 import { CheckCircle, XCircle, RotateCcw, ChevronRight, Award, BookOpen } from 'lucide-react';
@@ -28,8 +32,10 @@ interface QuizQuestion {
   questionText: string;
   questionType: 'multiple_choice' | 'true_false';
   options: QuizOption[];
-  correctOptionId: string;
-  explanation: string;
+  // Present only for the course's teacher and the admin; students get these
+  // per question from the check route after answering.
+  correctOptionId?: string;
+  explanation?: string;
   citation?: string;
   imageUrl?: string; // optional figure (e.g. a Cloudinary-hosted FAA chart) shown above the question
   lessonRef?: { title: string; href: string }; // "where to find this in the curriculum" link shown under the explanation
@@ -46,6 +52,15 @@ interface QuizContent {
 interface QuizExplanation {
   questionId: string;
   correct: boolean;
+  correctOptionId?: string;
+  explanation: string;
+  citation?: string;
+}
+
+/** The server's answer to one checked question (.../quiz/check). */
+interface QuizFeedback {
+  correct: boolean;
+  correctOptionId: string;
   explanation: string;
   citation?: string;
 }
@@ -109,6 +124,10 @@ export default function QuizPlayer({ quizContent, courseId, lessonId, onComplete
   const [answered, setAnswered] = useState(false);
   const [answers, setAnswers] = useState<Array<{ questionId: string; selectedOptionId: string }>>([]);
   const [submitting, setSubmitting] = useState(false);
+  // Checked answers by question id, from the server.
+  const [feedback, setFeedback] = useState<Record<string, QuizFeedback>>({});
+  const [checking, setChecking] = useState(false);
+  const [checkError, setCheckError] = useState<string | null>(null);
 
   // Results state (after submission)
   const [result, setResult] = useState<{
@@ -149,14 +168,37 @@ export default function QuizPlayer({ quizContent, courseId, lessonId, onComplete
   const isLastQuestion = currentIndex === questions.length - 1;
 
   function handleSelectOption(optionId: string) {
-    if (answered) return;
+    if (answered || checking) return;
     setSelectedOptionId(optionId);
+    setCheckError(null);
   }
 
-  function handleConfirmAnswer() {
-    if (!selectedOptionId || answered) return;
-    setAnswered(true);
-    setAnswers((prev) => [...prev, { questionId: currentQuestion.id, selectedOptionId }]);
+  async function handleConfirmAnswer() {
+    if (!selectedOptionId || answered || checking) return;
+    const questionId = currentQuestion.id;
+    const chosen = selectedOptionId;
+    setChecking(true);
+    setCheckError(null);
+    try {
+      // Plain fetch, not offlineFetch: a check can't be queued for later.
+      const r = await fetch(`/api/academy/courses/${courseId}/lessons/${lessonId}/quiz/check`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ questionId, selectedOptionId: chosen }),
+      });
+      const data = await r.json().catch(() => null);
+      if (!r.ok || !data || typeof data.correct !== 'boolean') {
+        setCheckError(data?.error ?? 'Could not check this answer. Check your connection and try again.');
+        return;
+      }
+      setFeedback((prev) => ({ ...prev, [questionId]: data as QuizFeedback }));
+      setAnswered(true);
+      setAnswers((prev) => [...prev, { questionId, selectedOptionId: chosen }]);
+    } catch {
+      setCheckError('Could not check this answer. Check your connection and try again.');
+    } finally {
+      setChecking(false);
+    }
   }
 
   function handleNext() {
@@ -211,6 +253,8 @@ export default function QuizPlayer({ quizContent, courseId, lessonId, onComplete
     setSelectedOptionId(null);
     setAnswered(false);
     setAnswers([]);
+    setFeedback({});
+    setCheckError(null);
     setResult(null);
     setReviewMode(false);
     setReviewIndex(0);
@@ -224,6 +268,7 @@ export default function QuizPlayer({ quizContent, courseId, lessonId, onComplete
       const q = questions[reviewIndex];
       const expl = result.explanations.find((e) => e.questionId === q.id);
       const userAnswer = answers.find((a) => a.questionId === q.id);
+      const correctId = expl?.correctOptionId ?? feedback[q.id]?.correctOptionId ?? q.correctOptionId;
 
       return (
         <div className="bg-gray-900 border border-gray-800 rounded-2xl p-5 sm:p-8">
@@ -248,7 +293,7 @@ export default function QuizPlayer({ quizContent, courseId, lessonId, onComplete
           <p className="text-white font-semibold mb-4">{q.questionText}</p>
           <div className="space-y-2 mb-4">
             {q.options.map((opt) => {
-              const isCorrect = opt.id === q.correctOptionId;
+              const isCorrect = opt.id === correctId;
               const isSelected = opt.id === userAnswer?.selectedOptionId;
               let border = 'border-gray-700';
               let bg = 'bg-gray-800';
@@ -344,7 +389,8 @@ export default function QuizPlayer({ quizContent, courseId, lessonId, onComplete
   }
 
   // ── Question Screen ──
-  const isCorrect = answered && selectedOptionId === currentQuestion.correctOptionId;
+  const currentFeedback = feedback[currentQuestion.id];
+  const isCorrect = answered && !!currentFeedback?.correct;
 
   return (
     <div className="bg-gray-900 border border-gray-800 rounded-2xl p-5 sm:p-8">
@@ -387,7 +433,7 @@ export default function QuizPlayer({ quizContent, courseId, lessonId, onComplete
           }
 
           if (answered) {
-            if (opt.id === currentQuestion.correctOptionId) {
+            if (opt.id === currentFeedback?.correctOptionId) {
               border = 'border-green-600';
               bg = 'bg-green-900/20';
               textColor = 'text-green-300';
@@ -409,13 +455,13 @@ export default function QuizPlayer({ quizContent, courseId, lessonId, onComplete
               role="radio"
               aria-checked={selectedOptionId === opt.id}
               onClick={() => handleSelectOption(opt.id)}
-              disabled={answered}
+              disabled={answered || checking}
               className={`w-full text-left px-4 py-3 rounded-xl border ${border} ${bg} ${textColor} text-sm transition flex items-center gap-3 min-h-11 disabled:cursor-default`}
             >
-              {answered && opt.id === currentQuestion.correctOptionId && (
+              {answered && opt.id === currentFeedback?.correctOptionId && (
                 <CheckCircle className="w-4 h-4 text-green-400 shrink-0" />
               )}
-              {answered && opt.id === selectedOptionId && opt.id !== currentQuestion.correctOptionId && (
+              {answered && opt.id === selectedOptionId && opt.id !== currentFeedback?.correctOptionId && (
                 <XCircle className="w-4 h-4 text-red-400 shrink-0" />
               )}
               <span>{opt.text}</span>
@@ -430,9 +476,9 @@ export default function QuizPlayer({ quizContent, courseId, lessonId, onComplete
           <p className={`text-sm font-semibold mb-1 ${isCorrect ? 'text-green-400' : 'text-amber-400'}`}>
             {isCorrect ? 'Correct!' : 'Not quite.'}
           </p>
-          <p className="text-sm text-gray-300">{currentQuestion.explanation}</p>
-          {currentQuestion.citation && (
-            <p className="text-xs text-gray-500 mt-2 italic">{currentQuestion.citation}</p>
+          <p className="text-sm text-gray-300">{currentFeedback?.explanation}</p>
+          {currentFeedback?.citation && (
+            <p className="text-xs text-gray-500 mt-2 italic">{currentFeedback.citation}</p>
           )}
           {currentQuestion.lessonRef?.href && (
             <a
@@ -446,16 +492,20 @@ export default function QuizPlayer({ quizContent, courseId, lessonId, onComplete
         </div>
       )}
 
+      {checkError && !answered && (
+        <p role="alert" className="text-sm text-red-300 mb-4">{checkError}</p>
+      )}
+
       {/* Actions */}
       <div className="flex gap-2">
         {!answered ? (
           <button
             type="button"
             onClick={handleConfirmAnswer}
-            disabled={!selectedOptionId}
+            disabled={!selectedOptionId || checking}
             className="px-5 py-3 bg-fuchsia-600 text-white rounded-xl text-sm font-semibold hover:bg-fuchsia-700 transition disabled:opacity-40 disabled:cursor-not-allowed min-h-11"
           >
-            Check Answer
+            {checking ? 'Checking…' : 'Check Answer'}
           </button>
         ) : (
           <button

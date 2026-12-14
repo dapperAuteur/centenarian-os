@@ -100,7 +100,9 @@ export async function POST(request: NextRequest, { params }: Params) {
     // whole pool is served, this is identical to the previous behavior.
     const poolById = new Map(quizData.questions.map((q) => [q.id, q]));
     let correct = 0;
-    const explanations: Array<{ questionId: string; correct: boolean; explanation: string; citation?: string }> = [];
+    // correctOptionId goes back for the answered questions only: the review screen
+    // marks the right option, and students no longer receive quiz answers up front.
+    const explanations: Array<{ questionId: string; correct: boolean; correctOptionId: string; explanation: string; citation?: string }> = [];
 
     for (const answer of quiz_answers as Array<{ questionId: string; selectedOptionId: string }>) {
       const question = poolById.get(answer.questionId);
@@ -110,6 +112,7 @@ export async function POST(request: NextRequest, { params }: Params) {
       explanations.push({
         questionId: question.id,
         correct: isCorrect,
+        correctOptionId: question.correctOptionId,
         explanation: question.explanation,
         citation: question.citation,
       });

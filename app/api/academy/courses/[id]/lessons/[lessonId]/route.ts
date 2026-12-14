@@ -9,6 +9,7 @@ import { createClient } from '@/lib/supabase/server';
 import { generateLessonSlug, isValidLessonSlug } from '@/lib/academy/slug';
 import { uniqueLessonSlug } from '@/lib/academy/slug-server';
 import { canReadLesson, getCourseAccess, modulePublished } from '@/lib/academy/access';
+import { lessonForViewer } from '@/lib/academy/quiz';
 
 function getDb() {
   return createServiceClient(
@@ -107,7 +108,9 @@ export async function GET(_req: NextRequest, { params }: Params) {
     }
   }
 
-  return NextResponse.json(lesson);
+  // Quiz answers stay on the server for everyone but the teacher and the admin;
+  // the quiz player checks each answer through .../quiz/check.
+  return NextResponse.json(lessonForViewer(lesson, isOwner));
 }
 
 export async function PATCH(request: NextRequest, { params }: Params) {

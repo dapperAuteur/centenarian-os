@@ -7,6 +7,7 @@ import { createClient as createServiceClient } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/server';
 import { generateLessonSlug } from '@/lib/academy/slug';
 import { uniqueLessonSlug } from '@/lib/academy/slug-server';
+import { stripQuizAnswers } from '@/lib/academy/quiz';
 
 function getDb() {
   return createServiceClient(
@@ -92,7 +93,8 @@ export async function GET(_req: NextRequest, { params }: Params) {
     }
   }
 
-  // For non-enrolled, non-owner: strip content_url + text_content from gated lessons
+  // For non-enrolled, non-owner: strip content_url + text_content from gated lessons.
+  // Quiz answers go to the teacher and the admin only (lib/academy/quiz.ts).
   const result = (lessons ?? []).map((lesson) => {
     const isSequentialLocked = sequentiallyLocked.has(lesson.id);
     const canAccess = (isOwner || enrolled || lesson.is_free_preview) && !isSequentialLocked;
@@ -100,7 +102,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
       ...lesson,
       content_url: canAccess ? lesson.content_url : null,
       text_content: canAccess ? lesson.text_content : null,
-      quiz_content: canAccess ? lesson.quiz_content : null,
+      quiz_content: canAccess ? (isOwner ? lesson.quiz_content : stripQuizAnswers(lesson.quiz_content)) : null,
       locked: !canAccess,
       module_locked: isSequentialLocked,
     };
