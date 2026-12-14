@@ -36,7 +36,7 @@ The Planner module has three main pages, each with a different scope:
 
 **Roadmap** (`/dashboard/roadmap`) — The big picture. This is where you create and manage your roadmap, add goals, set milestones, and see the entire hierarchy in one expandable tree view. You use this page to structure your long-term plan and periodically review whether everything is set up correctly.
 
-**Daily Planner** (`/dashboard/planner`) — The everyday view. This shows your tasks for today, this week, or this month. It's your operating dashboard: check tasks off as you complete them, see your completion percentage for the day, and manage the work in front of you. Most days, this is the only page you need to visit.
+**Daily Planner** (`/dashboard/planner`) — The everyday view. This shows your tasks for today, this week, or this month. It's your operating dashboard: add a task by typing just a title, check tasks off as you complete them, see your completion percentage for the day, and manage the work in front of you. Most days, this is the only page you need to visit.
 
 **Weekly Review** (`/dashboard/weekly-review`) — The reflection layer. Once a week, generate an AI-written summary of how your week went: tasks completed, nutrition quality, focus sessions, travel, health metrics, and more. It ends with one actionable focus for the coming week.
 
@@ -97,7 +97,7 @@ Ready to understand the four-level hierarchy? That's the next lesson — and it'
 - Seven shared tags (FITNESS, CREATIVE, SKILL, etc.) unify the hierarchy and power analytics
 - Every daily task is traceable back to a long-term goal — nothing is disconnected from purpose
 ",markdown,,,,,,
-Lessons,1,2,The Goal Hierarchy,text,360,true,,"# Lesson 02: The Goal Hierarchy
+Lessons,1,2,The Goal Hierarchy,text,420,true,,"# Lesson 02: The Goal Hierarchy
 
 **Course:** Mastering the Planner
 **Module:** Getting Started
@@ -204,6 +204,19 @@ You don't need to have everything figured out before you start. Start with one r
 
 The hierarchy grows as you plan more. Most people find that the act of filling in the hierarchy reveals gaps in their thinking — ""wait, I don't actually know how I'm going to get from here to there."" That clarity is the point.
 
+You can even skip the setup on day one. When you add a task from the Daily Planner without picking a goal, it goes to your **Inbox**: a roadmap, goal, and milestone that CentenarianOS creates for you the first time you need it. The Inbox follows the same four levels, so every task still has a home. Sort Inbox tasks into real goals when you plan (Lesson 06 shows how).
+
+---
+
+### Roadmaps the App Creates
+
+Two roadmaps can appear without you making them. Both show an **Auto** badge on the Roadmap page, and neither can be permanently deleted, because the app would only rebuild them:
+
+- **Inbox** — holds tasks you captured without picking a goal.
+- **Work.WitUS Sync** — holds invoice due dates and expected payments from Work.WitUS, under a ""Finances"" goal.
+
+You can still open, edit, and archive them like any other roadmap.
+
 ---
 
 ## Screen Recording Notes
@@ -235,6 +248,7 @@ The hierarchy grows as you plan more. Most people find that the act of filling i
 - **Milestone** — a binary checkpoint with a specific due date; status: not started / in progress / completed / blocked
 - **Task** — a specific daily action; has a date, time, tag, and priority; lives in the Daily Planner
 - Every task traces back to a goal — that's what makes daily work feel meaningful
+- Tasks captured without a goal go to the Inbox, an ""Auto"" roadmap the app creates for you; sort them into goals later
 - Start simple: one roadmap, two goals, one milestone each, a few tasks — build from there
 ",markdown,,,,,,
 Lessons,1,3,Creating Your Roadmap,text,240,true,,"# Lesson 03: Creating Your Roadmap
@@ -591,7 +605,7 @@ A useful rule: if you can do a milestone in a single week, it's probably a task.
 - Best milestones: binary, 1–6 months in scope, sequenced so each one enables the next
 - Aim for 4–8 milestones per 2–3 year goal — enough for a feedback loop, not so many they become noise
 ",markdown,,,,,,
-Lessons,1,6,Creating and Scheduling Tasks,text,300,true,,"# Lesson 06: Creating and Scheduling Tasks
+Lessons,1,6,Creating and Scheduling Tasks,text,480,true,,"# Lesson 06: Creating and Scheduling Tasks
 
 **Course:** Mastering the Planner
 **Module:** Roadmap Builder
@@ -606,15 +620,42 @@ Lessons,1,6,Creating and Scheduling Tasks,text,300,true,,"# Lesson 06: Creating 
 
 Tasks are where planning meets execution. They're the daily actions — the 7 AM training session, the 9 PM writing block, the Tuesday lunch prep — that accumulate over time into milestones, then goals, then roadmaps.
 
-This lesson covers how to create tasks from the Roadmap page, what each field does, and how to think about building a realistic task schedule.
+This lesson covers the two ways to create a task (quick capture from the Daily Planner, and from a milestone on the Roadmap page), what each field does, and how to think about building a realistic task schedule.
 
 ---
 
-### Adding a Task
+### Quick Capture from the Daily Planner
+
+The fastest way to get a task out of your head is the **Add Task** button at the top of `/dashboard/planner`.
+
+1. Click **Add Task**. The cursor is already in the **Activity** field.
+2. Type what needs doing, for example ""Dentist"".
+3. Press **Enter** (or click **Create Task**).
+
+That's it. The other fields are filled in for you:
+- **Date** is the day you're looking at in the planner.
+- **Time** is the next quarter-hour (at 2:07 PM it's 2:15 PM). Change it if the task has a set time.
+- **Goal: Inbox** — the task goes to your **Inbox** unless you pick a goal.
+
+**The Inbox.** You don't need a roadmap, goal, or milestone before your first task. The first time you save a task without picking a goal, CentenarianOS creates an **Inbox** roadmap with an Inbox goal and an Inbox milestone to hold it. On the Roadmap page it shows an **Auto** badge, and it can't be permanently deleted. Think of it as a holding area: capture now, and sort tasks into real goals when you plan.
+
+**Picking a goal.** Tap the **Goal: Inbox** chip. A search box opens with every ""Roadmap › Goal › Milestone"" path you have. Type part of any name (it tolerates typos), then tap a result, or press Enter to take the top match. To go back to the Inbox, clear the search and tap **Inbox**. Roadmaps, goals, and milestones are built and deleted on the Roadmap page, not in this form.
+
+**More.** Description, tag, and priority are under **More**, with a one-line summary of the current values next to it.
+
+**Remembered defaults.** The form remembers the goal, tag, and priority you used last, on this device. If that goal is later deleted, the form switches back to the Inbox.
+
+**Offline.** Add Task works without a connection. The task is queued, the planner shows ""You're offline. The task is queued…"", and the task appears once you reconnect. A task queued for the Inbox, or for a goal that was deleted in the meantime, lands in the Inbox when it syncs.
+
+**Sorting the Inbox.** On the planner, the **Inbox (N)** filter shows the Inbox tasks in the period you're viewing. To move one to a goal, click its Edit button and choose a new milestone.
+
+---
+
+### Adding a Task from the Roadmap Page
 
 Navigate to `/dashboard/roadmap`, expand your roadmap and goal, then expand a milestone. You'll see a **+ Add Task** button under the milestone.
 
-Click it. The task creation form opens.
+Click it. The task creation form opens, already attached to that milestone.
 
 ---
 
@@ -622,7 +663,7 @@ Click it. The task creation form opens.
 
 **Date** — The specific calendar date for this task. Not ""sometime this week"" — a specific day. The date determines when this task appears in your Daily Planner.
 
-**Time** — What time of day you'll do this. Enter it in 24-hour format (e.g., 07:00 for 7 AM, 19:30 for 7:30 PM). This orders your tasks within a day — earlier tasks appear first.
+**Time** — What time of day you'll do this. The time field follows your device's clock format (for example 07:00 or 7:00 AM). This orders your tasks within a day — earlier tasks appear first.
 
 **Activity** — A short title describing what you'll do. This is what you see in the Daily Planner list. Keep it concise but specific: ""Morning track session: 6×400m intervals"" is better than ""Track workout"" because it eliminates decision-making when you open the planner.
 
@@ -676,6 +717,20 @@ You can change the date (reschedule), time (adjust your schedule), activity name
 
 ## Screen Recording Notes
 
+> [SCREEN: Navigate to /dashboard/planner — click ""Add Task"" — show the cursor already in Activity]
+
+> [SCREEN: Type ""Dentist"" — press Enter — the task appears in the planner]
+
+> [SCREENSHOT: Add Task form — callouts: Activity (autofocused), ""Goal: Inbox"" chip, Date, Time (next quarter-hour), ""More""]
+
+> [SCREEN: Open Add Task again — tap ""Goal: Inbox"" — type ""mile"" — tap a milestone result — chip now shows the goal]
+
+> [SCREEN: Tap ""More"" — show Description, Tag, Priority]
+
+> [SCREEN: Click the ""Inbox (N)"" filter — show the captured task]
+
+> [SCREEN: Navigate to /dashboard/roadmap — show the Inbox roadmap with its ""Auto"" badge]
+
 > [SCREEN: Navigate to /dashboard/roadmap — expand to the milestone level — click ""+ Add Task""]
 
 > [SCREEN: Task form opens]
@@ -714,14 +769,16 @@ You can change the date (reschedule), time (adjust your schedule), activity name
 
 ## Key Takeaways
 
-- Tasks require: Date, Time, Activity, Tag, and Priority — description is optional but highly recommended
+- Quick capture: Add Task on the planner needs only an Activity; press Enter to save
+- Tasks saved without a goal go to your Inbox, created for you the first time (shown with an ""Auto"" badge)
+- Every task has a Date, Time, Activity, Tag, and Priority, but the planner form fills in all but the Activity; description is optional but highly recommended
 - Date and Time determine when the task appears in the Daily Planner
 - Activity name should be specific enough to eliminate decision-making at execution time
 - Use description for protocols, notes, targets, or anything you'll want at execution time
 - Build task schedules by working backward from milestone target dates
 - For recurring patterns (daily training, weekly sessions), use Recurring Tasks (Lesson 08)
 ",markdown,,,,,,
-Lessons,1,7,Using the Daily Planner,text,360,true,,"# Lesson 07: Using the Daily Planner
+Lessons,1,7,Using the Daily Planner,text,420,true,,"# Lesson 07: Using the Daily Planner
 
 **Course:** Mastering the Planner
 **Module:** Daily Execution
@@ -746,6 +803,8 @@ Go to `/dashboard/planner`. You'll see your tasks organized by date, starting fr
 
 If you've created tasks on the Roadmap page, they appear here automatically — no extra steps needed. The planner is a live view of all your tasks, regardless of which milestone or goal they belong to.
 
+To add a task right here, click **Add Task**, type what needs doing, and press Enter. It lands on the day you're viewing, at the next quarter-hour, in your Inbox unless you pick a goal. Lesson 06 covers the form.
+
 ---
 
 ### View Modes
@@ -767,6 +826,16 @@ Toggle between modes using the Day/Week/Month buttons. The date picker adjusts a
 Use the **date picker** to jump to any specific date. Change the view mode and the date picker together to see, say, ""the week of March 10"" or ""next month.""
 
 For the Day view, clicking forward or backward moves by one day. For Week, it moves a full week. For Month, a full month.
+
+---
+
+### Filtering Tasks
+
+Next to the view modes is a row of filter chips: **All**, **Inbox (N)**, **Calendar**, **Manual**, **Recurring**, **Schedules**, and **Work**. Each one narrows the list to tasks from that source.
+
+**Inbox (N)** shows the tasks in your Inbox for the period you're viewing, and N is how many there are. It's a quick triage list: open a task's Edit form and choose a milestone to move it into a goal. You can also open the planner straight to it at `/dashboard/planner?filter=inbox`.
+
+**Calendar** shows tasks that came from Google Calendar (synced from Settings → Calendar Sync, or imported from an .ics file), which live in a ""Google Calendar: *calendar name*"" milestone in your own roadmap. If you import a calendar before you have a roadmap of your own, its events go to your Inbox instead, so look for them under **Inbox (N)**.
 
 ---
 
@@ -852,6 +921,8 @@ The planner is only as useful as the habits around it. Two minutes in the mornin
 
 > [SCREEN: Return to today]
 
+> [SCREEN: Click the ""Inbox (N)"" filter chip — show only Inbox tasks — click ""All"" to return]
+
 > [SCREEN: Check the checkbox on a P1 task — show the strikethrough appear, progress bar increment, task count update]
 
 > [SCREENSHOT: Task card before/after completion — strikethrough text, progress bar change callout]
@@ -869,6 +940,7 @@ The planner is only as useful as the habits around it. Two minutes in the mornin
 ## Key Takeaways
 
 - Three view modes: Day (today's focus), Week (the week's shape), Month (big picture)
+- Add Task captures a task with just a title; the Inbox (N) filter shows what still needs a goal
 - Check the checkbox to mark a task complete — strikethrough + progress bar update instantly
 - Completion percentage at the top shows your progress for the current view period
 - P1/P2/P3 priorities help you triage on busy days — always protect your P1 tasks
@@ -1112,7 +1184,7 @@ If financial tracking adds friction to your planning workflow, skip it entirely.
 - Costs aggregate upward — a goal's total = sum of all its milestones, which = sum of their tasks
 - Useful for: project economics, ROI on learning, and tracking your investment in health and longevity
 ",markdown,,,,,,
-Lessons,1,10,Archiving and Restoring,text,300,true,,"# Lesson 10: Archiving and Restoring
+Lessons,1,10,Archiving and Restoring,text,360,true,,"# Lesson 10: Archiving and Restoring
 
 **Course:** Mastering the Planner
 **Module:** Plan Maintenance
@@ -1151,6 +1223,8 @@ Archiving is not permanent. You have 30 days to change your mind. After that, th
 **Delete** — permanent, immediate. Only available on archived items. Use delete when you're sure you don't need the data and want to clean up before the 30-day auto-deletion.
 
 There's no direct delete from the active view — you must archive first, then delete. This two-step process prevents accidental data loss.
+
+**Auto roadmaps.** Roadmaps with an **Auto** badge (your Inbox, and Work.WitUS Sync) are created by the app and have no delete button. You can archive them. If you archive the Inbox, a fresh one is created the next time you save a task without a goal.
 
 ---
 
@@ -1571,88 +1645,4 @@ All links are bidirectional — creating a link from a task to a trip also makes
 - Links are bidirectional — visible on both the task and the linked record
 - Display names are auto-resolved (trip names, transaction vendors, equipment names)
 - Removing a link deletes only the cross-reference, not the underlying records
-",markdown,,,,,,
-Lessons,1,14,Calendar Events CentenarianOS Can Read,text,300,true,,"# Lesson 14: Calendar Events CentenarianOS Can Read
-
-**Course:** Mastering the Planner
-**Module:** Connections
-**Duration:** ~5 min
-**Lesson type:** text / video
-**is_free_preview:** true
-**CYOA navigation:** cyoa
-
----
-
-## Narrator Script
-
-If your day already lives in Google Calendar, you don't have to type it twice. Connect Google Calendar in Calendar Sync, switch on the calendars you want, and every event becomes a planner task. Add a short tag to an event's title and CentenarianOS also reads the details: what you spent, how far you went, what you ate.
-
----
-
-### What Happens Today
-
-Every event on a calendar you sync becomes a planner task in a milestone called ""Google Calendar: <calendar name>"". The task is named after the title without its tags. The details in a tagged title (amount, distance, mode, meal, duration) are read and saved with the synced event.
-
-Turning tagged events into expense, income, trip, meal and workout records is coming. It is not built yet, so for now the details travel with the task, not into Finance or Travel.
-
----
-
-### The Tags
-
-| Kind | English | Spanish | Needs |
-|---|---|---|---|
-| Expense | #expense | #gasto | an amount, such as $42.18 |
-| Income | #income | #ingreso | an amount |
-| Trip | #trip | #viaje | a distance in mi or km |
-| Meal | #meal | #comida | nothing (a meal word or the start time sets the meal) |
-| Workout | #workout | #entreno, #ejercicio | nothing (add a duration such as 45min) |
-| Task | #task | #tarea | nothing (an untagged title is a task too) |
-
-Examples:
-
-- `Groceries Corner Market #expense $42.18`
-- `To the trailhead #trip 7.8mi mode:bike`
-- `Al parque #viaje 12.5km mode:bici`
-- `Lunch Corner Cafe #meal`
-- `Strength session #workout 45min`
-
-Miles and kilometers both work. Kilometers are converted to miles and stored rounded to 0.1 mi.
-
----
-
-### Use the Event Builder
-
-> [SCREEN: Calendar Sync page, click ""Event builder""]
-
-Go to Calendar Sync and click **Event builder**. Pick a kind, fill in a few fields, and the builder shows:
-
-1. The exact title to use
-2. What CentenarianOS will read from it
-3. A warning if something is missing, such as a #trip without a distance
-
-Then **Copy title**, or **Open in Google Calendar** to open Google's new-event form already filled in. Check which calendar it saves to: only calendars switched on in Calendar Sync are read.
-
----
-
-### The Location Field
-
-Put the place in the event's Location field, not in the title. It is added to the task's description, and it is what RideWitUS uses: for a calendar you share with RideWitUS (Calendar Sync, off by default), events with a location are sent so it can suggest trips to and from them. Events without a location are never sent.
-
----
-
-### Try It on a Test Calendar
-
-The builder's **Download examples (.ics)** button gives you one example of each kind, in English and Spanish, dated in the coming week and titled ""Example: …"". In Google Calendar on a computer, create a new calendar, import the file into it (Settings → Import & export), switch that calendar on in Calendar Sync, and press **Sync now**. Delete the test calendar when you are done.
-
-The **Printable cheat sheet** puts every tag and copy-paste title on one page.
-
----
-
-## Key Takeaways
-
-- Every synced event becomes a planner task; tags add details to it
-- #expense and #income need an amount; #trip needs a distance in mi or km
-- English and Spanish tags both work
-- Records from tags are coming; today the sync makes tasks
-- Use the event builder to get titles right the first time
 ",markdown,,,,,,
