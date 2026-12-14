@@ -697,7 +697,7 @@ If the teacher asks a follow-up question in their feedback, you can reply — th
 - Teacher feedback appears as a threaded reply below your submission — you can reply back
 - Status labels: Not started → Draft → Submitted → Feedback received
 ",markdown,,,,,,
-Lessons,1,7,Messaging Your Teacher,text,180,true,,"# Lesson 07: Messaging Your Teacher
+Lessons,1,7,Messaging Your Teacher,text,240,true,,"# Lesson 07: Messaging Your Teacher
 
 **Course:** Navigating the Centenarian Academy
 **Module:** Interaction
@@ -726,9 +726,14 @@ Course messaging is a per-course inbox — a private conversation thread between
 
 ### Accessing Course Messages
 
-From the course detail page, click the **Messages** tab (next to Lessons and Assignments). This opens your message thread with the teacher for this course.
+You can access your messages from two places:
 
-The first time you open it, the thread is empty — you initiate the conversation.
+1. **My Courses → Messages** — your unified inbox showing all conversations across all courses
+2. **Course detail page → Messages tab** — opens the thread for that specific course
+
+From the inbox, click any conversation to open the full thread. On mobile, the conversation list hides when you open a thread — tap the back arrow to return.
+
+The first time you open a thread, it's empty — you initiate the conversation.
 
 ---
 
@@ -749,7 +754,11 @@ Keep messages specific. Reference the lesson number or topic so the teacher can 
 
 When the teacher replies, you'll receive a notification (the bell icon in the top nav). Click the notification to go directly to the message thread.
 
-Replies appear chronologically in the thread — newest messages at the bottom. The conversation scrolls like a standard chat thread.
+Replies appear chronologically in the thread — newest messages at the bottom. The conversation auto-refreshes every 30 seconds, so new messages appear without needing to reload the page.
+
+### Assignment Feedback Threads
+
+Beyond course messages, each assignment submission has its own feedback thread. After you submit work, you and your teacher can exchange messages directly on that submission. The teacher's messages appear in fuchsia; yours in gray. This thread also auto-refreshes every 30 seconds.
 
 ---
 
@@ -791,10 +800,11 @@ Teachers set their own availability. Some respond within hours; others check wee
 
 ## Key Takeaways
 
-- Course messages live on the Messages tab of the course detail page
+- Access messages from My Courses → Messages (unified inbox) or the course detail page
 - One private thread per course between you and the teacher
+- Assignment submissions have their own separate feedback threads
+- Messages auto-refresh every 30 seconds — no need to reload
 - Type your message and click Send — no draft mode
-- Replies show as notifications in the top nav — click through to the thread
 - All message history is preserved permanently
 - Two courses by the same teacher = two separate threads (one per course)
 ",markdown,,,,,,
@@ -938,6 +948,12 @@ Lessons,1,9,Video & Audio Chapters,text,300,true,,"# Lesson 09: Video & Audio Ch
 ## Narrator Script
 
 Some lessons include video or audio content with chapter markers and synchronized transcripts. These features let you jump to specific sections, follow along with the text, and control playback speed. This lesson explains how to use them.
+
+---
+
+### Branded Video Player
+
+Video lessons use a custom-branded player — you won't see standard YouTube controls. Instead, the player matches the app's look and feel with fuchsia accents, custom progress bar, and integrated chapter/transcript panels. All controls (play, pause, skip, speed, fullscreen) are part of the app's player, giving you a consistent experience across all lessons.
 
 ---
 
@@ -1487,4 +1503,73 @@ Podcast links are optional. If a lesson doesn't include them, the buttons won't 
 - Common in podcast-based courses where lessons pair audio episodes with study materials
 - Can coexist with chapter-enabled audio players for structured in-app navigation
 - Optional feature — only appears when the teacher adds podcast links to the lesson
+",markdown,,,,,,
+Lessons,1,14,Quizzes and Flashcards,text,180,true,,"# Lesson 14: Quizzes and Flashcards
+
+**Course:** Navigating the Centenarian Academy
+**Module:** Learning Experience
+**Duration:** ~3 min
+**Lesson type:** text / video
+**is_free_preview:** true
+**CYOA navigation:** cyoa
+
+---
+
+## Narrator Script
+
+Many courses test what you learn with quizzes, and back them up with flashcards for long-term recall. Both are built to make the facts stick, not just to grade you. This lesson covers how they work.
+
+---
+
+### Quiz lessons (rotating, spaced recall)
+
+A quiz lesson appears in the curriculum like any other lesson. When you open one:
+
+- **You get a fresh subset each time.** A quiz draws a random set of questions from a larger pool, and shuffles the answer choices, so retaking surfaces new questions instead of the same ones in the same order.
+- **Attempts are unlimited, passing is 80%.** Retake as often as you want. Your best attempt stands.
+- **Every question teaches.** After you answer, you see why the correct choice is right and why each other choice is wrong. The player gives extra weight to questions you've missed or haven't seen, so your weak spots come back around.
+
+There's nothing to set up — just open the quiz and start.
+
+---
+
+### Key Terms lessons
+
+Most chapters include a **Key Terms** lesson: the vocabulary for that chapter in one place. The full course glossary is collected in the **Resources** module, so you can study a chapter's terms as you go and review everything at the end.
+
+---
+
+### Flashcards (FlashLearn)
+
+Some courses ship companion **flashcards** powered by FlashLearn AI for spaced repetition over days and weeks:
+
+- **One deck per module**, in small sets (20 cards max) so a session is quick.
+- **Two ways to study:** multiple-choice (pick the answer) or classic front/back recall.
+- **Cards adapt to you.** Ones you miss reappear sooner; ones you know get spaced out. Your progress is tracked automatically — no separate account needed.
+
+---
+
+## Screen Recording Notes
+
+> [SCREEN: Open a quiz lesson — answer a question — show the explanation panel]
+
+> [SCREENSHOT: Quiz question with shuffled options — callout: ""Random subset + shuffled choices each attempt""]
+
+> [SCREEN: Retake the quiz — show different questions appear]
+
+> [SCREEN: Open a ""Key Terms"" lesson, then the Resources glossary — show per-module vs full]
+
+> [SCREEN: Open the FlashLearn flashcard deck — show multiple-choice mode and classic flip mode]
+
+> [SCREENSHOT: Flashcard deck — callout: ""Spaced repetition: missed cards return sooner""]
+
+---
+
+## Key Takeaways
+
+- Quizzes draw a random subset and shuffle options each attempt; unlimited attempts, 80% to pass
+- Every quiz question explains why the right answer is right and the others are wrong
+- Each chapter has a Key Terms lesson; the full glossary lives in the Resources module
+- Flashcards (FlashLearn) give spaced repetition with multiple-choice and classic front/back modes
+- Missed quiz questions and flashcards resurface sooner so you shore up weak spots
 ",markdown,,,,,,
