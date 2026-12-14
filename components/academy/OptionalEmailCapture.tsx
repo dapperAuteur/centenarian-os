@@ -17,18 +17,28 @@ interface Props {
 export default function OptionalEmailCapture({ courseId, sourceDocument }: Props) {
   const [email, setEmail] = useState('');
   const [status, setStatus] = useState<'idle' | 'sending' | 'done'>('idle');
+  const [error, setError] = useState<string | null>(null);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!email.trim()) return;
     setStatus('sending');
+    setError(null);
     try {
       ensureLeadSession();
-      await fetch('/api/academy/lead-email', {
+      const res = await fetch('/api/academy/lead-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: email.trim(), course_id: courseId ?? null, source_document: sourceDocument ?? null }),
       });
+      // 400 means the address was not saved (the server checks it with the WitUS Inbox's rule),
+      // so say so and let the visitor fix it instead of thanking them.
+      if (res.status === 400) {
+        const data = (await res.json().catch(() => ({}))) as { error?: unknown };
+        setError(typeof data.error === 'string' ? data.error : 'Please enter a valid email address.');
+        setStatus('idle');
+        return;
+      }
     } catch { /* optional, never block */ }
     setStatus('done');
   }
@@ -56,6 +66,8 @@ export default function OptionalEmailCapture({ courseId, sourceDocument }: Props
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder="you@example.com (optional)"
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? 'lead-email-error' : undefined}
           className="flex-1 min-h-11 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:border-sky-500"
         />
         <button
@@ -66,6 +78,11 @@ export default function OptionalEmailCapture({ courseId, sourceDocument }: Props
           {status === 'sending' ? 'Sending…' : 'Send (optional)'}
         </button>
       </div>
+      {error && (
+        <p id="lead-email-error" role="alert" className="mt-2 text-sm text-red-700">
+          {error}
+        </p>
+      )}
     </form>
   );
 }

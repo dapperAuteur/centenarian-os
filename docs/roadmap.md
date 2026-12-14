@@ -3,7 +3,7 @@ app: centenarianos
 name: CentenarianOS
 stage: live
 url: https://www.centenarianos.com
-updated: 2026-12-05
+updated: 2026-12-09
 ---
 
 ## Live now
@@ -24,6 +24,7 @@ updated: 2026-12-05
 - Income and work-schedule events received from Work.WitUS
 - Sign in with WitUS beside email sign-in, including silent sign-in on the login page
 - Media tracking retired to Stream.WitUS: read-only list, no writes (410), CSV export that Stream.WitUS imports
+- WitUS Inbox copies keep to the Inbox's rules: the optional download email is checked with the Inbox's own email rule and the form says when an address is not valid; every Inbox send is shaped first and every refusal is logged (docs/integrations/witus-inbox-sender.md)
 
 ## In progress
 - Decomposition into one job per app (plan 49): Work.WitUS separation is partly done (plan 55)
