@@ -329,6 +329,21 @@ so they log too few miles and minutes. To repair them from the route each was sa
 The database is shared with Work.WitUS, whose writer still stores the oldest pattern, so that pattern is
 repaired only with `--include-original`.
 
+### Message reply threads (migration 245)
+
+Apply `supabase/migrations/245_message_reply_threads.sql` by hand: Supabase dashboard, SQL editor, paste
+the file, Run. Then run the three read-only checks at the bottom of the file; expect `1`, `YES`, `1`. It is
+safe to run twice. It adds a nullable `message_replies.thread_user_id` and one index; no row changes, no RLS
+change, and Work.WitUS (which shares the table) never reads or writes the column.
+
+Each member who replies to a broadcast has their own thread. A member sees their own replies and the admin
+replies addressed to them; in Admin → Messages the admin picks which member a broadcast reply answers
+("Answering"), and only that member sees it. A direct message has one reader, so every admin reply in it is
+theirs. Admin replies sent on a broadcast before 245 cannot say whom they answered, so only the admin sees
+them. Until 245 is applied, member replies and direct-message replies work, members see no admin replies on
+broadcasts, and an admin reply to a broadcast answers "Replies to a broadcast need migration 245". Code:
+`lib/messages/visibility.ts`, `app/api/messages/[id]/replies`, `app/api/admin/messages/[id]`.
+
 ### Optional: Google Calendar (one-way sync)
 
 ```env

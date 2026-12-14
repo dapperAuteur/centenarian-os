@@ -2,6 +2,8 @@
 
 // app/admin/messages/page.tsx
 // Admin compose and send messages to users (rich text with Tiptap) + reply threads.
+// On a broadcast each member who replies has their own thread: an admin reply
+// answers one member and only that member sees it (migration 245).
 
 import { Suspense, useEffect, useState, useCallback, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -37,6 +39,20 @@ interface Reply {
   body: string;
   media_url?: string | null;
   created_at: string;
+  sender_id?: string | null;
+  /** The member whose thread this reply is in (NULL on admin replies sent before migration 245). */
+  thread_user_id?: string | null;
+  /** That member's name, from the admin thread route. */
+  user_label?: string | null;
+}
+
+/** Members who replied to a broadcast, latest replier first. */
+function repliersOf(replies: Reply[]): Array<{ id: string; label: string }> {
+  const seen = new Map<string, string>();
+  for (const r of [...replies].reverse()) {
+    if (!r.is_admin && r.sender_id && !seen.has(r.sender_id)) seen.set(r.sender_id, r.user_label ?? 'A member');
+  }
+  return [...seen].map(([id, label]) => ({ id, label }));
 }
 
 interface ThreadState {
@@ -101,6 +117,8 @@ function AdminMessagesPage() {
   const [replyMedia, setReplyMedia] = useState<Record<string, string | null>>({});
   const [replySending, setReplySending] = useState<string | null>(null);
   const [replyError, setReplyError] = useState<Record<string, string>>({});
+  // On a broadcast: which member's reply the admin is answering, by message id.
+  const [replyTarget, setReplyTarget] = useState<Record<string, string>>({});
 
   useEffect(() => {
     fetch('/api/admin/messages')
@@ -134,7 +152,7 @@ function AdminMessagesPage() {
     }
   }, [expanded, threads]);
 
-  async function sendThreadReply(id: string) {
+  async function sendThreadReply(id: string, threadUser: { id: string; label: string } | null) {
     const replyBody = (replyText[id] ?? '').trim();
     if (!replyBody) return;
     setReplySending(id);
@@ -143,7 +161,7 @@ function AdminMessagesPage() {
       const r = await fetch(`/api/admin/messages/${id}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ body: replyBody, media_url: replyMedia[id] || null }),
+        body: JSON.stringify({ body: replyBody, media_url: replyMedia[id] || null, thread_user_id: threadUser?.id }),
       });
       if (!r.ok) { const d = await r.json(); throw new Error(d.error ?? 'Failed'); }
       const newReply: Reply = {
@@ -152,6 +170,8 @@ function AdminMessagesPage() {
         body: replyBody,
         media_url: replyMedia[id] || null,
         created_at: new Date().toISOString(),
+        thread_user_id: threadUser?.id ?? null,
+        user_label: threadUser?.label ?? null,
       };
       setThreads((prev) => ({
         ...prev,
@@ -358,6 +378,12 @@ function AdminMessagesPage() {
             const isOpen = expanded === m.id;
             const thread = threads[m.id];
             const userReplies = thread?.replies?.filter((r) => !r.is_admin) ?? [];
+            const isBroadcast = m.recipient_scope !== 'user';
+            const repliers = isBroadcast ? repliersOf(thread?.replies ?? []) : [];
+            const answering = isBroadcast
+              ? (repliers.find((r) => r.id === replyTarget[m.id]) ?? repliers[0] ?? null)
+              : null;
+            const canReply = !isBroadcast || !!answering;
             return (
               <div key={m.id} className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden">
                 {/* Message header */}
@@ -426,7 +452,13 @@ function AdminMessagesPage() {
                                 : 'bg-gray-800 border border-gray-700 text-gray-200'
                             }`}>
                               <p className={`text-xs font-semibold mb-1 ${reply.is_admin ? 'text-fuchsia-400' : 'text-gray-400'}`}>
-                                {reply.is_admin ? 'You (Admin)' : 'User'}
+                                {!reply.is_admin
+                                  ? (reply.user_label ?? 'User')
+                                  : !isBroadcast
+                                    ? 'You (Admin)'
+                                    : reply.thread_user_id
+                                      ? `You (Admin) to ${reply.user_label ?? 'a member'}`
+                                      : 'You (Admin), not shown to members'}
                               </p>
                               <p className="text-sm whitespace-pre-wrap">{reply.body}</p>
                               {reply.media_url && <ImageLightbox url={reply.media_url} />}
@@ -442,8 +474,30 @@ function AdminMessagesPage() {
                     {/* Reply form */}
                     <div className="pt-2 border-t border-gray-800 dark-input">
                       <p className="text-xs text-gray-400 uppercase tracking-wide font-semibold mb-3">
-                        Reply{m.recipient_scope !== 'user' ? ' (only works for direct messages to specific users)' : ''}
+                        Reply
                       </p>
+                      {isBroadcast && thread?.loaded && repliers.length === 0 && (
+                        <p className="text-xs text-gray-400 mb-3">
+                          No one has replied to this broadcast yet. Each member sees only the replies addressed to them, so there is no one to answer.
+                        </p>
+                      )}
+                      {isBroadcast && repliers.length > 0 && (
+                        <div className="mb-3">
+                          <label htmlFor={`reply-target-${m.id}`} className="block text-xs text-gray-400 mb-1">
+                            Answering (only this member sees your reply)
+                          </label>
+                          <select
+                            id={`reply-target-${m.id}`}
+                            value={answering?.id ?? ''}
+                            onChange={(e) => setReplyTarget((prev) => ({ ...prev, [m.id]: e.target.value }))}
+                            className="w-full sm:w-auto min-h-11 bg-gray-800 border border-gray-700 rounded-lg px-3 text-sm text-gray-200 focus:outline-none focus:border-fuchsia-500"
+                          >
+                            {repliers.map((r) => (
+                              <option key={r.id} value={r.id}>{r.label}</option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
                       <textarea
                         value={replyText[m.id] ?? ''}
                         onChange={(e) => setReplyText((prev) => ({ ...prev, [m.id]: e.target.value }))}
@@ -466,8 +520,8 @@ function AdminMessagesPage() {
                           )}
                           <button
                             type="button"
-                            onClick={() => sendThreadReply(m.id)}
-                            disabled={replySending === m.id || !(replyText[m.id] ?? '').trim()}
+                            onClick={() => sendThreadReply(m.id, answering)}
+                            disabled={replySending === m.id || !canReply || !(replyText[m.id] ?? '').trim()}
                             className="flex items-center gap-2 px-4 py-2 bg-fuchsia-600 text-white rounded-lg text-sm font-semibold hover:bg-fuchsia-700 transition disabled:opacity-50"
                           >
                             {replySending === m.id
