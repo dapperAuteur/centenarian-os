@@ -22,6 +22,7 @@ import SiteFooter from '@/components/ui/SiteFooter';
 import MfaVerifyStep from '@/components/login/MfaVerifyStep';
 import WitusSsoButton from '@/components/login/WitusSsoButton';
 import { getAalAndFactors, needsMfaVerification } from '@/lib/mfa/helpers';
+import { WITUS_EMAIL_UNVERIFIED_ERROR, WITUS_EMAIL_UNVERIFIED_MESSAGE } from '@/lib/auth/witus-claims';
 
 type LoginTab = 'password' | 'otp';
 type OtpStep = 'email' | 'code';
@@ -63,6 +64,10 @@ function LoginContent() {
 
   const fromParam = searchParams.get('from');
   const dashboardRedirect = fromParam && fromParam.startsWith('/') ? fromParam : '/dashboard';
+
+  // The WitUS callback refused an address the IdP has not verified (lib/auth/witus-claims.ts).
+  const ssoErrorMessage =
+    searchParams.get('error') === WITUS_EMAIL_UNVERIFIED_ERROR ? WITUS_EMAIL_UNVERIFIED_MESSAGE : null;
 
   // Handle middleware redirect with ?mfa=pending
   useEffect(() => {
@@ -260,6 +265,12 @@ function LoginContent() {
             <h1 className="text-3xl font-bold text-gray-900">Welcome back</h1>
             <p className="text-gray-600 mt-2">Login to your journey</p>
           </header>
+
+          {ssoErrorMessage && (
+            <div className="bg-red-50 text-red-600 p-3 rounded-lg text-sm mb-6" role="alert">
+              {ssoErrorMessage}
+            </div>
+          )}
 
           {/* Tabs */}
           <div className="flex mb-6 border rounded-lg overflow-hidden border-gray-200">
