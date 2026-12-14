@@ -73,3 +73,11 @@ test('demo-login takes its redirect only through safeNextPath', () => {
   assert.match(src, /safeNextPath\(typeof body\.redirect === 'string' \? body\.redirect : null\)/);
   assert.doesNotMatch(src, /redirect\.startsWith\('\/'\)/, 'the bare startsWith check is gone');
 });
+
+test('the login page sends a signed-in visitor to `from` only through safeNextPath', () => {
+  // Same pattern on /login: `?from=//evil.com` passed `startsWith('/')` and router.push left the site
+  // right after a successful sign-in.
+  const src = readFileSync(new URL('../../app/login/page.tsx', import.meta.url), 'utf8');
+  assert.match(src, /const dashboardRedirect = safeNextPath\(fromParam\) \?\? '\/dashboard';/);
+  assert.doesNotMatch(src, /fromParam\.startsWith\('\/'\)/, 'the bare startsWith check is gone');
+});
