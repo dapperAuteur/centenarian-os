@@ -56,8 +56,9 @@ interface Lesson {
       questionText: string;
       questionType: 'multiple_choice' | 'true_false';
       options: Array<{ id: string; text: string }>;
-      correctOptionId: string;
-      explanation: string;
+      // Sent to the course's teacher and the admin only (lib/academy/quiz.ts).
+      correctOptionId?: string;
+      explanation?: string;
       citation?: string;
       imageUrl?: string;
       lessonRef?: { title: string; href: string };
