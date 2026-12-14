@@ -9,19 +9,23 @@
 //      live IdP, WITHOUT `state`. That is the ordinary "not signed in to WitUS" answer, so it returns
 //      to /login with no message. It grants nothing, so it needs no state check.
 //   2. Everything else goes through the existing checks: state + PKCE, token exchange, userinfo,
-//      then the injected session minter. Each failure keeps the existing `/login?error=<code>`
+//      `email_verified` (lib/auth/witus-claims.ts: the session minter signs in BY EMAIL, so an
+//      unverified address is refused before any account is created, found or linked), then the
+//      injected session minter. Each failure keeps the existing `/login?error=<code>`
 //      path with the `?sso=tried` marker.
 //   3. Success lands on the validated `from` path the authorize route stashed, else /dashboard.
 //
 // Pure apart from the injected dependencies, with relative imports only.
 
 import { isQuietSilentSsoError, quietLoginPath, safeNextPath, withAttemptMarker } from './witus-sso.ts';
+import { WITUS_EMAIL_UNVERIFIED_ERROR, witusEmailVerified } from './witus-claims.ts';
 
 export type WitusCallbackFailure =
   | 'witus_state'
   | 'witus_token'
   | 'witus_userinfo'
   | 'witus_claims'
+  | typeof WITUS_EMAIL_UNVERIFIED_ERROR
   | 'witus_session'
   | 'witus_verify';
 
@@ -102,20 +106,23 @@ export async function handleWitusCallback(
   if (!tokens.access_token) return fail('witus_token');
 
   // 2. Read claims from userinfo (server-to-server, so no client-side JWT to verify).
-  let claims: { sub?: unknown; email?: unknown };
+  let claims: { sub?: unknown; email?: unknown; email_verified?: unknown };
   try {
     const userinfoRes = await deps.fetch(input.userinfoUrl, {
       headers: { Authorization: `Bearer ${tokens.access_token}` },
       cache: 'no-store',
     });
     if (!userinfoRes.ok) return fail('witus_userinfo');
-    claims = (await userinfoRes.json()) as { sub?: unknown; email?: unknown };
+    claims = (await userinfoRes.json()) as { sub?: unknown; email?: unknown; email_verified?: unknown };
   } catch {
     return fail('witus_userinfo');
   }
   if (typeof claims.sub !== 'string' || !claims.sub || typeof claims.email !== 'string' || !claims.email) {
     return fail('witus_claims');
   }
+  // The session minter signs in BY EMAIL (creates the account marked confirmed, or finds the one that
+  // holds the address). Refuse before it runs unless the IdP verified the address.
+  if (!witusEmailVerified(claims)) return fail(WITUS_EMAIL_UNVERIFIED_ERROR);
 
   // 3. Mint the local session.
   const sessionFailure = await deps.establishSession({ sub: claims.sub, email: claims.email });
