@@ -21,6 +21,7 @@ import { Menu, X } from 'lucide-react';
 import SiteFooter from '@/components/ui/SiteFooter';
 import MfaVerifyStep from '@/components/login/MfaVerifyStep';
 import WitusSsoButton from '@/components/login/WitusSsoButton';
+import { safeNextPath } from '@/lib/auth/witus-sso';
 import { getAalAndFactors, needsMfaVerification } from '@/lib/mfa/helpers';
 
 type LoginTab = 'password' | 'otp';
@@ -62,7 +63,8 @@ function LoginContent() {
   const supabase = createClient();
 
   const fromParam = searchParams.get('from');
-  const dashboardRedirect = fromParam && fromParam.startsWith('/') ? fromParam : '/dashboard';
+  // Same-site paths only: `?from=//evil.com` starts with a slash, and router.push would leave the site.
+  const dashboardRedirect = safeNextPath(fromParam) ?? '/dashboard';
 
   // Handle middleware redirect with ?mfa=pending
   useEffect(() => {

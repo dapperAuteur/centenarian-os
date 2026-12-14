@@ -5,6 +5,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { trackUsage } from '@/lib/trackUsage';
+import { safeNextPath } from '@/lib/auth/witus-sso';
 
 export async function POST(request: Request) {
   // /api/auth/me identifies demo users by DEMO_VISITOR_USER_EMAIL, so this route
@@ -23,9 +24,9 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     if (body.from && typeof body.from === 'string') from = body.from;
-    if (body.redirect && typeof body.redirect === 'string' && body.redirect.startsWith('/')) {
-      redirectPath = body.redirect;
-    }
+    // Same-site paths only. `//evil.com` and `/\evil.com` start with a slash but leave the site,
+    // and the client sends the browser to whatever comes back (window.location.href).
+    redirectPath = safeNextPath(typeof body.redirect === 'string' ? body.redirect : null) ?? undefined;
   } catch { /* no body — that's fine */ }
 
   const supabase = await createClient();
