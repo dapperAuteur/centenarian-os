@@ -449,7 +449,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
   {
     role: 'all',
     title: 'How to use Life Retrospective with Google Calendar import',
-    content: `Life Retrospective lets you import your Google Calendar history and have AI analyze patterns in how you spend your time. Go to Dashboard → Planner → Retrospective. Export your Google Calendar as an .ics file and upload it. The system parses all events using a pure TypeScript ICS parser (no external dependencies). The AI then identifies patterns like meeting frequency, time allocation across categories, and schedule evolution over time. This gives you a bird's-eye view of how your life priorities have shifted.`,
+    content: `Life Retrospective is an AI look back over any date range: your planner tasks, finances, focus sessions, health, workouts, meals, travel, and equipment. Go to Dashboard → Operate → Retrospective (/dashboard/retrospective), pick a range (Last 30 days, Last 90 days, year to date, a quarter, or a past year) or set your own From and To dates, and click Analyze. You get summary numbers for the period and a written analysis of patterns in how you spent your time. To include your Google Calendar history, bring it in first: export your calendar from Google as an .ics file and upload it at Data Hub → Import .ics (/dashboard/data/import/google-calendar), or connect Calendar Sync (Operate → Calendar Sync). Calendar events become planner tasks, so the retrospective counts them with the rest of your tasks (see "Where imported planner tasks go (CSV and Google Calendar)").`,
   },
 
   // ─── FINANCIAL ACCOUNTS ───────────────────────────────────────────────────
