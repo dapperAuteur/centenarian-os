@@ -908,6 +908,18 @@ test('Garmin sync: the day is calendarDate, not the UTC date of the start time',
   assert.deepEqual(days, [{ logged_date: '2026-01-01', values: { steps: 9000, resting_hr: 58, sleep_hours: 7.5, sleep_score: 80 } }]);
 });
 
+test('Garmin sync: activity_min is moderate + vigorous intensity minutes, as the imports store it', () => {
+  const days = garminDays(
+    [{ calendarDate: '2026-01-01', moderateIntensityDurationInSeconds: 1800, vigorousIntensityDurationInSeconds: 610, highlyActiveSeconds: 4000 }],
+    [],
+  );
+  assert.deepEqual(days, [{ logged_date: '2026-01-01', values: { activity_min: 40 } }]);
+  // One of the two missing: left out, so a replace-mode write never stores half the measure.
+  assert.deepEqual(garminDays([{ calendarDate: '2026-01-02', steps: 10, moderateIntensityDurationInSeconds: 600 }], []), [
+    { logged_date: '2026-01-02', values: { steps: 10 } },
+  ]);
+});
+
 test('Garmin sync and Garmin CSV land on one row (source garmin)', async () => {
   const { db, client } = fake();
   await importDailyMetrics(client, { userId: USER, source: 'garmin', rows: [day('2026-01-01', { steps: 9000, weight_lbs: 180 })] });
