@@ -12,6 +12,12 @@
 // Garmin import later) carry external_id = the Garmin start-time key (the same
 // key trips use) and rely on the unique index from migration 224.
 //
+// The workouts CSV may carry the same key in an optional external_id column
+// (and the start instant in start_time), as the Garmin export converter writes
+// them. A workout whose external_id is already stored is skipped whatever its
+// name, so a workout renamed in Garmin, or one the script already imported, is
+// not added twice; "Import anyway" can't add it (the unique index would refuse).
+//
 // Relative imports end in `.ts` for the unit tests.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -93,4 +99,40 @@ export function describeWorkoutCounts(
   }
   if (counts.invalid > 0) parts.push(`${counts.invalid} unreadable ${counts.invalid === 1 ? 'row' : 'rows'}`);
   return parts.join(' · ');
+}
+
+/** Longest external_id the CSV import accepts. */
+export const MAX_EXTERNAL_ID_LENGTH = 200;
+
+/** An optional external_id cell: trimmed; null when blank or longer than MAX_EXTERNAL_ID_LENGTH. */
+export function cleanExternalId(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const value = raw.trim();
+  return value && value.length <= MAX_EXTERNAL_ID_LENGTH ? value : null;
+}
+
+/**
+ * An optional start_time cell -> an ISO instant, or null. Only a stamp with a
+ * zone (Z or +hh:mm) is read: without one the instant is unknown.
+ */
+export function cleanStartTime(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const value = raw.trim();
+  if (!/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(value) || !/(Z|[+-]\d{2}:?\d{2})$/.test(value)) return null;
+  const ms = Date.parse(value.replace(' ', 'T'));
+  return Number.isNaN(ms) ? null : new Date(ms).toISOString();
+}
+
+/** Splits the file's workouts into those whose external_id is already stored and the rest. Pure. */
+export function splitStoredExternalIds<T extends { external_id?: string | null }>(
+  groups: readonly T[],
+  storedIds: ReadonlySet<string>,
+): { fresh: T[]; stored: T[] } {
+  const fresh: T[] = [];
+  const stored: T[] = [];
+  for (const group of groups) {
+    if (group.external_id && storedIds.has(group.external_id)) stored.push(group);
+    else fresh.push(group);
+  }
+  return { fresh, stored };
 }

@@ -100,11 +100,20 @@ export const TRIP_COLUMNS = [
   'Avg HR', 'Max HR', 'Steps', 'Total Ascent', 'Moving Time', 'Elapsed Time',
 ];
 
-/** Workouts CSV header: a subset of public/templates/workouts-import-template.csv. */
+/**
+ * Workouts CSV header: a subset of public/templates/workouts-import-template.csv, plus the
+ * optional external_id and start_time the workouts import reads. external_id is the Garmin
+ * start-time key scripts/import-garmin-workouts.mjs stores (garminStartKey in
+ * lib/fitness-import/activity-keys.ts), so a workout imported both ways is stored once.
+ */
 export const WORKOUT_COLUMNS = [
   'date', 'name', 'duration_min', 'purpose', 'overall_feeling', 'exercise_name',
   'sets_completed', 'reps_completed', 'weight_lbs', 'duration_sec', 'notes',
+  'external_id', 'start_time',
 ];
+
+/** GARMIN_START_PREFIX in lib/fitness-import/activity-keys.ts; a test keeps the two equal. */
+export const GARMIN_START_PREFIX = 'garmin:start:';
 
 /**
  * Export activity types imported as trips, with the exact (case-sensitive) labels of
@@ -718,6 +727,8 @@ export function buildWorkoutRows(items, { exercises = false } = {}) {
       overall_feeling: feel,
       exercise_name: '',
       notes: notes.join(' | ').replace(/,/g, ';'),
+      external_id: `${GARMIN_START_PREFIX}${start}`,
+      start_time: isNum(act.beginTimestamp) ? new Date(act.beginTimestamp).toISOString() : '',
     });
     if (!exercises) return;
     for (const set of Array.isArray(act.summarizedExerciseSets) ? act.summarizedExerciseSets : []) {

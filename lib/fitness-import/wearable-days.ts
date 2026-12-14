@@ -80,8 +80,14 @@ export function garminDays(dailies: unknown, sleeps: unknown): DayInput[] {
     if (steps !== null) d.steps = steps;
     const calories = num(daily.activeKilocalories);
     if (calories !== null) d.active_calories = calories;
-    const active = num(daily.highlyActiveSeconds);
-    if (active !== null) d.activity_min = Math.round(active / 60);
+    // activity_min is moderate + vigorous intensity minutes, the measure the Garmin CSV import,
+    // scripts/garmin-export-to-centos.mjs and scripts/import-garmin-hume.mjs store on the same
+    // 'garmin' row. The sync writes in replace mode, so another measure would overwrite them.
+    // Both fields are in the Health API dailies (plans/bugs/06, item 4); the field read before,
+    // highlyActiveSeconds, is not.
+    const moderate = num(daily.moderateIntensityDurationInSeconds);
+    const vigorous = num(daily.vigorousIntensityDurationInSeconds);
+    if (moderate !== null && vigorous !== null) d.activity_min = Math.round((moderate + vigorous) / 60);
     const rhr = num(daily.restingHeartRateInBeatsPerMinute);
     if (rhr !== null) d.resting_hr = rhr;
     // Garmin reports a negative stress level when there was not enough data.
