@@ -7,6 +7,8 @@
 // the target month, preventing JavaScript's Date.setMonth() overflow
 // (e.g., Jan 31 + 3 months → May 1 instead of Apr 30).
 
+import { toLocalDateString } from './dates/local.ts';
+
 export interface FiscalConfig {
   startMonth: number; // 1-12
   startDay: number;   // 1-28
@@ -18,8 +20,11 @@ export interface FiscalPeriod {
   end: string;
 }
 
+// Dates here are built at local midnight (dateFromStr, new Date(y, m, d)), so
+// format them from local fields too. toISOString() is UTC: east of UTC it
+// turns local midnight into the previous day.
 function toDateStr(d: Date): string {
-  return d.toISOString().split('T')[0];
+  return toLocalDateString(d);
 }
 
 function dateFromStr(s: string): Date {

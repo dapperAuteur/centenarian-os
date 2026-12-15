@@ -224,7 +224,7 @@ test('a code completes sign-in: token exchange, userinfo, session, lands on from
     calls.push({ url: String(url), init });
     if (String(url) === 'https://idp.example/token') return json({ access_token: 'at-1' });
     if (String(url) === 'https://idp.example/userinfo') {
-      return json({ sub: 'sub-1', email: 'person@example.com' });
+      return json({ sub: 'sub-1', email: 'person@example.com', email_verified: true });
     }
     return json({}, 404);
   }) as typeof fetch;
@@ -259,7 +259,7 @@ test('a code with no stashed from lands on /dashboard, and an unsafe from is ign
   const fakeFetch = (async (url: string | URL | Request) =>
     String(url).endsWith('/token')
       ? json({ access_token: 'at-1' })
-      : json({ sub: 'sub-1', email: 'person@example.com' })) as typeof fetch;
+      : json({ sub: 'sub-1', email: 'person@example.com', email_verified: true })) as typeof fetch;
   for (const nextPath of [undefined, '//evil.example']) {
     const outcome = await handleWitusCallback(input('code=code-1&state=state-1', { nextPath }), {
       fetch: fakeFetch,
@@ -292,7 +292,7 @@ test('a failed token exchange or session mint uses the existing error codes', as
   const ok = (async (url: string | URL | Request) =>
     String(url).endsWith('/token')
       ? json({ access_token: 'at-1' })
-      : json({ sub: 'sub-1', email: 'person@example.com' })) as typeof fetch;
+      : json({ sub: 'sub-1', email: 'person@example.com', email_verified: true })) as typeof fetch;
   const s = await handleWitusCallback(input('code=code-1&state=state-1'), {
     fetch: ok,
     establishSession: async () => 'witus_verify',

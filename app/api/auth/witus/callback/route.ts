@@ -5,7 +5,9 @@
 //   1. verify state, exchange the code (+ PKCE verifier) for tokens,
 //   2. read the user's claims from the IdP userinfo endpoint (server-to-server,
 //      so no client-side JWT to verify — avoids a jose dependency),
-//   3. find-or-create the Supabase user by email (service role),
+//   3. find-or-create the Supabase user by email (service role), reached ONLY when the IdP says the
+//      email is verified (`email_verified === true`, checked in lib/auth/witus-callback.ts): the
+//      session goes to whichever account holds that address (lib/auth/witus-claims.ts),
 //   4. mint a Supabase session for them, and link witus_sub -> user_id,
 //   5. land on the `from` path the authorize route stashed, else /dashboard.
 // Steps 0-3 and 5 are decided in lib/auth/witus-callback.ts (unit-tested); this file wires

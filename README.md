@@ -281,7 +281,10 @@ import scripts is safe: `scripts/import-garmin-workouts.mjs` (run with `--experi
 `--dry-run` and `--dir <DI_CONNECT/DI-Connect-Fitness folder>`, and reads every `*_summarizedActivities.json`
 in it, since the file numbers change between Garmin exports), `scripts/import-garmin-hume.mjs` and
 `scripts/import-apple-health.mjs` (also run with `--experimental-strip-types`; Apple steps: the largest
-device total per day, not every device added together).
+device total per day, not every device added together). `scripts/import-garmin-hume.mjs` takes
+`--garmin <unzipped export folder>` and/or `--hume <Hume Health .csv>` (plus `--dry-run`) and only adds:
+a day already stored keeps every value it has, and Garmin days are read as the converter reads them
+(that day's resting HR, moderate + vigorous minutes, weigh-ins on Garmin's local date).
 
 ### Importing a Garmin export
 
@@ -300,7 +303,7 @@ nothing, and importing a file twice adds nothing.
 | --- | --- | --- |
 | `health-metrics-NN-of-MM_<from>_<to>.csv` | Settings > Wearables > Garmin > Import CSV (`/dashboard/metrics/import?source=garmin`), one file at a time | One row per local day: steps, that day's resting HR (not Garmin's 7-day average), active calories, intensity minutes, all-day stress, Body Battery high (as recovery), sleep hours (deep + light + REM), sleep score, sleep SpO2 and weight (the last weigh-in taken that day). At most 365 days per file, the import's cap. |
 | `trips-garmin-activities.csv` | Travel > Import Data > Garmin Activities CSV (`/dashboard/travel/import`) | Rides, walks, runs and hikes, with Garmin Connect's Activities.csv headers. Keyed by local start time, so activities already imported are skipped. |
-| `workouts[-NN-of-MM].csv` | Data Hub > Import > Workouts (`/dashboard/data/import/workouts`), one file at a time | Every other activity type (strength, HIIT, yoga, ...), with Garmin's RPE in the notes. The import merges rows with the same name and date into one workout, so a name used twice on one day gets its start time: `Strength (07:05)`. At most 200 workouts per file, since the import saves them one at a time in one request. Use these files or `scripts/import-garmin-workouts.mjs` for an export, not both: a renamed workout does not match a row that script wrote. |
+| `workouts[-NN-of-MM].csv` | Data Hub > Import > Workouts (`/dashboard/data/import/workouts`), one file at a time | Every other activity type (strength, HIIT, yoga, ...), with Garmin's RPE in the notes. The import merges rows with the same name and date into one workout, so a name used twice on one day gets its start time: `Strength (07:05)`. At most 200 workouts per file, since the import saves them one at a time in one request. Each workout carries `external_id` (the Garmin start-time key `scripts/import-garmin-workouts.mjs` stores) and `start_time`, so a workout already imported, even renamed in Garmin, is skipped. |
 | `check-weights-old-script.csv` | - (read it, don't import it) | Only when there are any: the days where the old `scripts/import-garmin-hume.mjs` stored a different weight, or a weight on a day Garmin has none (it dated weigh-ins by their GMT time read as local time). A re-import keeps stored values, so these are the days to check by hand. |
 | `summary.txt` | - | Counts, date ranges, what was skipped and why, and these steps. |
 
@@ -328,6 +331,21 @@ so they log too few miles and minutes. To repair them from the route each was sa
 `node --env-file=.env.local --experimental-strip-types scripts/repair-trip-template-stops.ts`.
 The database is shared with Work.WitUS, whose writer still stores the oldest pattern, so that pattern is
 repaired only with `--include-original`.
+
+### Message reply threads (migration 245)
+
+Apply `supabase/migrations/245_message_reply_threads.sql` by hand: Supabase dashboard, SQL editor, paste
+the file, Run. Then run the three read-only checks at the bottom of the file; expect `1`, `YES`, `1`. It is
+safe to run twice. It adds a nullable `message_replies.thread_user_id` and one index; no row changes, no RLS
+change, and Work.WitUS (which shares the table) never reads or writes the column.
+
+Each member who replies to a broadcast has their own thread. A member sees their own replies and the admin
+replies addressed to them; in Admin → Messages the admin picks which member a broadcast reply answers
+("Answering"), and only that member sees it. A direct message has one reader, so every admin reply in it is
+theirs. Admin replies sent on a broadcast before 245 cannot say whom they answered, so only the admin sees
+them. Until 245 is applied, member replies and direct-message replies work, members see no admin replies on
+broadcasts, and an admin reply to a broadcast answers "Replies to a broadcast need migration 245". Code:
+`lib/messages/visibility.ts`, `app/api/messages/[id]/replies`, `app/api/admin/messages/[id]`.
 
 ### Optional: Google Calendar (one-way sync)
 
