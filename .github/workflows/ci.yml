@@ -50,3 +50,40 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  # The production migration runner (scripts/migrate-production.sh, run by migrate-production.yml),
+  # exercised in plan mode: no database, no secret, no network. A new migration file that could not
+  # run inside a transaction, or a misnamed one, fails here on the pull request instead of on main.
+  migrations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the runner script
+        run: |
+          bash -n scripts/migrate-production.sh
+          command -v shellcheck > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck; }
+          shellcheck scripts/migrate-production.sh
+
+      - name: An empty ledger with no baseline is refused
+        run: |
+          : > "$RUNNER_TEMP/empty.tsv"
+          if out="$(MODE=plan APPLIED_TSV="$RUNNER_TEMP/empty.tsv" GITHUB_STEP_SUMMARY=/dev/null bash scripts/migrate-production.sh 2>&1)"; then
+            echo "::error::The runner accepted an empty ledger with no baseline; it must refuse."
+            exit 1
+          fi
+          grep -q 'The ledger is empty' <<< "$out" || { printf '%s\n' "$out"; exit 1; }
+          echo "Refused, as it should."
+
+      - name: Plan from the one-time baseline (245)
+        run: |
+          : > "$RUNNER_TEMP/empty.tsv"
+          MODE=plan APPLIED_TSV="$RUNNER_TEMP/empty.tsv" BASELINE_THROUGH=245 bash scripts/migrate-production.sh
+
+      - name: A house-style file (BEGIN; ... COMMIT;) runs in the runner's transaction
+        run: |
+          : > "$RUNNER_TEMP/empty.tsv"
+          out="$(MODE=plan APPLIED_TSV="$RUNNER_TEMP/empty.tsv" BASELINE_THROUGH=244 GITHUB_STEP_SUMMARY=/dev/null bash scripts/migrate-production.sh 2>&1)"
+          printf '%s\n' "$out"
+          grep -qF 'would apply: 245_message_reply_threads.sql (single transaction, its BEGIN/COMMIT folded in)' <<< "$out"

@@ -594,15 +594,14 @@ Source: [`app/api/health/route.ts`](./app/api/health/route.ts).
 
 ### Database Setup
 
-```bash
-# Option A: Supabase CLI
-supabase db push
+Production migrations run automatically: a merge to `main` that adds a file to `supabase/migrations/`
+starts `.github/workflows/migrate-production.yml`, which applies only the files its ledger
+(`witus_ops.schema_migrations`) has not recorded. The manual fallback (SQL editor, or the same script from
+a laptop) and the one-time setup are in [`docs/01-operations.md`](./docs/01-operations.md), "Production
+migrations". **Never run `supabase db push` against production:** the project has no Supabase migration
+history, so it would replay every file.
 
-# Option B: SQL Editor in Supabase Dashboard
-# Run migrations in order from supabase/migrations/
-```
-
-There are 226 migrations (see [`MIGRATIONS.md`](./MIGRATIONS.md) for the gallery). Run them in numeric order. The database is shared with the Work.WitUS (contractor-os) app, so migrations are additive-only. Read [`CLAUDE.md`](./CLAUDE.md) §"Database" before adding any.
+See [`MIGRATIONS.md`](./MIGRATIONS.md) for the gallery; files are numbered and run in numeric order. The database is shared with the Work.WitUS (contractor-os) app, so migrations are additive-only. Read [`CLAUDE.md`](./CLAUDE.md) §"Database" before adding any.
 
 ### Run Development Server
 
