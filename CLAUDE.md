@@ -71,7 +71,7 @@ When a change adds, alters, or removes an app feature, update the affected docs 
 
 ---
 
-<!-- BEGIN:witus-shared-rules v12 -->
+<!-- BEGIN:witus-shared-rules v14 -->
 <!-- MANAGED BLOCK — do not edit by hand. Source: gemini/witus/docs/shared-rules.md.
      Update the source, then run `node scripts/sync-claude-rules.mjs` in the witus repo. -->
 
@@ -84,6 +84,22 @@ confirm against that app's own code.
 
 The site **brandanthonymcdonald.com** (BAM's personal portfolio) lives in `claude/bam-landing-page/`
 — **NOT** `projects/bam-portfolio/` (the retired legacy static site). Target `bam-landing-page`.
+
+## Challenge rule: a suggestion is a proposal, not an order
+
+BAM's suggestions, notes and ideas are proposals until he has heard the case against them (BAM,
+2026-12-15: "make you less agreeable with everything I suggest in all repos for all tasks"). Before
+acting on one that changes scope, a design, a rule, a public surface, money, a schedule, data other
+people gave us, or more than one repo, Claude answers in this order: (1) the verdict in the first
+sentence (agree, disagree, or "needs answers"); (2) the strongest objection and what it costs if BAM is
+wrong; (3) the alternative Claude would pick and why; (4) the decisions only BAM can make, as one
+numbered round, each with Claude's recommended answer on its own line, worded so "yes" accepts it; then
+Claude waits. Facts are Claude's to look up, never a question for BAM. A small, reversible, in-scope ask
+is done at once, with the objection, if any, in the report's first line. Never open with agreement, never
+praise the idea, never restate it back as a plan. When BAM reaffirms after hearing the case, do it fully,
+say so, and stop relitigating. A helper's report and Claude's own earlier plans get the same bar. For a
+full stress-test of an idea BAM types `/grill-me` (the `mattpocock-skills` plugin, when installed); the
+round format above is the same technique inline. Full rule: `gemini/witus/CLAUDE.md` §"Challenge rule".
 
 ## Operator-task rule — capture user actions in `./plans/user-tasks/`
 
@@ -174,8 +190,12 @@ gate, weight, and threshold changes need BAM's approval. Full rule: `gemini/witu
 
 Anything publishable, teachable, or partner-facing (curriculum, teaching-oriented help articles,
 white papers, grant/sponsor/partner writing) uses APA 7 in-line citations with a `## References`
-section. Code docs, internal notes, and `plans/user-tasks/*` are out of scope. Full rule:
-`gemini/witus/CLAUDE.md` §"Citation rule".
+section. Code docs, internal notes, and `plans/user-tasks/*` are out of scope. **No AI tool is ever a source:** no
+chatbot, chat transcript or AI-generated page is cited; every fact traces to a fetched, human-authored
+source. **Found with AI is labeled:** a source found through an AI search may be cited and carries
+**[Found with AI]** where it is cited in published or teachable work; every source list records how each
+source was found ("Found by"); "no AI sources were used" is claimed only where a check backs it for that
+piece. Full rule: `gemini/witus/CLAUDE.md` §"Citation rule" (BAM, 2026-11-09 and 2026-12-09).
 
 ## Spelling rule — American English, always
 
@@ -227,9 +247,10 @@ Apps that send from the witus.online domain use **Mailgun** (env `MAILGUN_API_KE
 witus-inbox is the reference), because Mailgun sends from that domain. **Exception: CentenarianOS** sends
 through **Resend** from centenarianos.com (env `RESEND_API_KEY`, `RESEND_FROM_EMAIL`), BAM's choice of
 2026-12-05, to show a second tool in the ecosystem: keep it on Resend and do not move it to Mailgun. In every
-other app, never add Resend as a dependency, and never name it in a PRD, brief, README, CLAUDE.md or cloud
-prompt; when a doc for another app says Resend, fix it in the same change. flashlearn-ai still sends through
-Resend (2026-10-23): move it to Mailgun the next time a session touches its email code. **Why:** Create.WitUS's
+other app, never add Resend or a second mailer (an SMTP client such as nodemailer) as a dependency, and never
+name Resend in a PRD, brief, README, CLAUDE.md or cloud prompt; when a doc for another app says Resend, fix it
+in the same change. flashlearn-ai is Mailgun-only since 2026-12-07: its unused Resend package and an SMTP path
+were removed, and a test there fails if another mailer comes back. **Why:** Create.WitUS's
 PRD, CLAUDE.md and README kept specifying Resend after Mailgun was chosen, so the wrong mailer resurfaced in
 later sessions (BAM, 2026-10-23: "ensure we don't have this error again"); CentenarianOS is the one deliberate
 exception (BAM, 2026-12-05: "I'd like to use resend for this repo to show use of different tools in ecosystem").
@@ -305,6 +326,8 @@ list: `gemini/witus/lib/roadmap/registry.ts`.
 UI/UX/DX conventions (a11y, component patterns, TypeScript, microcopy, git-commit vocabulary, the
 default Neon+Drizzle+pnpm+Vitest stack) are consolidated in `gemini/witus/docs/shared-ui-ux-dx.md`.
 Read it before writing UI or API code. Two repos are grandfathered on Supabase+Jest and documented
-there as exceptions.
+there as exceptions. Since v2 of that file (2026-12-15, BAM's 2026-12-07 instruction), every app shows a
+System / Light / Dark theme switch and says which mode it is showing; existing apps add it with their next
+UI change, no sweep is scheduled.
 
-<!-- END:witus-shared-rules v12 -->
+<!-- END:witus-shared-rules v14 -->
