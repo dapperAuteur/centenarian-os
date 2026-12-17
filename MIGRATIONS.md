@@ -9,6 +9,8 @@
 > late stage, run against a DB clone first. Do not pre-emptively drop a table because its
 > module is slated to move.
 
+Since 2026-12-16 new files are applied on merge to `main` by `.github/workflows/migrate-production.yml`, which records each one in its ledger (`witus_ops.schema_migrations`); see [`docs/01-operations.md`](./docs/01-operations.md), "Production migrations". Before that, every file was pasted into the Supabase SQL editor by hand.
+
 This doc is the visible evidence behind that headline. The full source is under [`supabase/migrations/`](./supabase/migrations/). Headline count last refreshed 2026-10-08 from a live `ls supabase/migrations/*.sql | wc -l`; the per-module counts below were last curated 2026-08-27.
 
 ---

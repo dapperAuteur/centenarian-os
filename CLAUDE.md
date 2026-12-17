@@ -55,6 +55,7 @@ When a change adds, alters, or removes an app feature, update the affected docs 
 
 - **Never drop or rename tables/columns**, and never tighten RLS on shared tables (`profiles`, `public_profiles`, contractor-era tables), without checking contractor-os first.
 - **Migrations must be additive and idempotent:** `ADD COLUMN IF NOT EXISTS`, `CREATE TABLE IF NOT EXISTS`, guarded policies (`DROP POLICY IF EXISTS` before `CREATE POLICY`).
+- **Migrations are applied by `.github/workflows/migrate-production.yml` on merge to `main`** (ledger `witus_ops.schema_migrations`; runbook `docs/01-operations.md`, "Production migrations"). Number a new file above the highest one, keep the single `BEGIN;`/`COMMIT;` wrapper (or mark the file `-- witus:no-transaction`), never edit an applied file, and never run `supabase db push`.
 - **Supabase Auth settings (email templates, SMTP sender, MFA) are per project**, so changing them for one app changes them for both.
 - **Cross-app data** prefers signed events and APIs (income and work-schedule events, RideWitUS feeds) over reading the other app's tables.
 - **When querying `profiles` / `auth.users`**, don't assume every column exists in the TypeScript types: use optional chaining and defaults.

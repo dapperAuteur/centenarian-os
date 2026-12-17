@@ -1,0 +1,19 @@
+# Files in supabase/migrations/ that scripts/migrate-production.sh must never run.
+# Only names that do NOT match NNN_name.sql may be listed; any other unnumbered file stops the job,
+# so a misnamed new migration can never be skipped quietly. Runbook: docs/01-operations.md,
+# "Production migrations".
+
+# A `supabase db pull` dump of the remote schema (2025-10-21, commit 5d55afb9). A snapshot, not a change.
+20251021155203_remote_schema.sql
+
+# Superseded: 202_catchup_unapplied_migrations.sql carries its SQL, written after the plans/bugs/03
+# schema audit (2026-10-03) found this file unapplied.
+20260630120000_witus_identities.sql
+
+# Three identical unnumbered drafts of an early financial-tracking schema (their header says
+# 017_financial_tracking.sql). No numbered file creates their tables (expense_categories,
+# income_categories, expenses, income); the finance module shipped as other files. Plain CREATE TABLE,
+# so they are not safe to run twice either.
+xxx-0_financial_tracking.sql
+xxx-1-renumber-add-to-db_financial_tracking.sql
+xxx-renumber-add-to-db_financial_tracking.sql

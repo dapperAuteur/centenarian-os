@@ -1,0 +1,92 @@
+# Migrate the production database after a merge to main, so nobody pastes SQL into the editor.
+# Post-deploy automation rule (gemini/witus/CLAUDE.md, shared rules v9). Runbook: docs/01-operations.md,
+# "Production migrations".
+#
+# Runs:
+#   - on a push to main that changes supabase/migrations/** or the runner itself (mode migrate);
+#   - on demand: Actions -> "Migrate production database" -> Run workflow, with
+#       mode check   (default): connect, read the ledger, list what would run, write nothing;
+#       mode migrate:           apply new files (and record a baseline, if baseline_through is set);
+#       mode plan:              no connection at all; compares the files with an empty ledger.
+#
+# The Supabase project is SHARED with Work.WitUS (contractor-os). This job applies only this repo's
+# numbered files, records them in witus_ops.schema_migrations under repo "centenarian-os", and never
+# changes the database password (Work.WitUS's Vercel env holds it as WORK_DB_URL).
+#
+# One repository secret, SUPABASE_DB_URL: the project's Session pooler connection string with the
+# password filled in (Supabase dashboard -> Connect -> Session pooler; runners have no IPv6, so not the
+# direct db.<ref>.supabase.co host). Set it without showing the value (plans/user-tasks/110):
+#   printf 'Supabase DB URL: '; read -rs u; echo; printf %s "$u" | gh secret set SUPABASE_DB_URL --repo dapperAuteur/centenarian-os; unset u
+# The job fails closed when it is missing. GitHub masks the value in every log line, and the script
+# passes the password to psql through PGPASSWORD, never on a command line.
+#
+# Never `supabase db push` this project: it has no Supabase migration history, so that would replay
+# every file, and many old files re-declare CHECK lists (plans/bugs/03).
+#
+# Timing: Vercel deploys the same push in parallel. Keep migrations additive (new nullable columns,
+# new tables, IF NOT EXISTS) so the old code, the new code and Work.WitUS all keep working meanwhile.
+name: Migrate production database
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "supabase/migrations/**"
+      - "scripts/migrate-production.sh"
+      - "scripts/migrate-production.ignore"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "check: connect and list what would run, write nothing. migrate: apply new files. plan: no connection."
+        type: choice
+        options: [check, migrate, plan]
+        default: check
+      baseline_through:
+        description: "One-time setup: record files numbered up to N (245) as already applied WITHOUT running them. Leave empty otherwise."
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: migrate-production
+  # Never cancel a migration halfway: a second merge waits for the first run to finish.
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    # Forks have no secret and no business touching this database.
+    if: github.repository == 'dapperAuteur/centenarian-os'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # push -> migrate; workflow_dispatch -> the chosen mode.
+      MODE: ${{ inputs.mode || 'migrate' }}
+    steps:
+      - name: Require SUPABASE_DB_URL
+        if: env.MODE != 'plan'
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            echo "::error::Set the repository secret SUPABASE_DB_URL (see docs/01-operations.md, Production migrations)."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - name: Check psql
+        run: |
+          command -v psql > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client; }
+          psql --version
+
+      - name: Migrate (${{ env.MODE }})
+        env:
+          # Plan mode never connects, so it never receives the secret.
+          SUPABASE_DB_URL: ${{ env.MODE != 'plan' && secrets.SUPABASE_DB_URL || '' }}
+          # Passed through env (never interpolated into the script) and validated as digits there.
+          BASELINE_THROUGH: ${{ inputs.baseline_through }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: bash scripts/migrate-production.sh
