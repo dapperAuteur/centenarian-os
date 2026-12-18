@@ -14,7 +14,10 @@ on:
 
 jobs:
   axe:
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest is Ubuntu 26.04 since December 2026, and Playwright 1.59 (this lockfile) refuses to
+    # install Chromium there ("Playwright does not support chromium on ubuntu26.04-x64"). Back to ubuntu-latest
+    # once @playwright/test is 1.62 or later, the version that installs on 26.04 in witus-triage-agent.
+    runs-on: ubuntu-24.04
     # Baseline mode for initial rollout: don't block PRs yet while the
     # first scan is fixed. Flip `continue-on-error` to false (or delete
     # the line) once the baseline is green on main.
