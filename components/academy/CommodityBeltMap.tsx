@@ -482,7 +482,7 @@ function BeltInfoPanel({
             flexShrink: 0,
           }}
         />
-        <span style={{ fontSize: "13px", color: "#9ca3af" }}>
+        <span style={{ fontSize: "13px", color: "#6b7280" }}>
           Click anywhere on the map to see which belts overlap at that latitude.
         </span>
       </div>

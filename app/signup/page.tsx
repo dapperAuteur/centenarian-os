@@ -274,7 +274,7 @@ export default function SignupPage() {
                 onClick={() => switchTab('password')}
                 className={`flex-1 py-2 text-sm font-medium transition ${
                   tab === 'password'
-                    ? 'bg-sky-600 hover:bg-sky-700 text-white'
+                    ? 'bg-sky-700 hover:bg-sky-800 text-white'
                     : 'text-gray-600 hover:bg-gray-50'
                 }`}
               >
@@ -285,7 +285,7 @@ export default function SignupPage() {
                 onClick={() => switchTab('email')}
                 className={`flex-1 py-2 text-sm font-medium transition ${
                   tab === 'email'
-                    ? 'bg-sky-600 hover:bg-sky-700 text-white'
+                    ? 'bg-sky-700 hover:bg-sky-800 text-white'
                     : 'text-gray-600 hover:bg-gray-50'
                 }`}
               >
@@ -363,11 +363,11 @@ export default function SignupPage() {
                   />
                   <label htmlFor="agree-terms" className="text-sm cursor-pointer text-gray-600">
                     I agree to the{' '}
-                    <Link href="/terms" className="font-medium text-sky-600 hover:underline" target="_blank">
+                    <Link href="/terms" className="font-medium text-sky-700 hover:underline" target="_blank">
                       Terms of Use
                     </Link>
                     {' '}and{' '}
-                    <Link href="/privacy" className="font-medium text-sky-600 hover:underline" target="_blank">
+                    <Link href="/privacy" className="font-medium text-sky-700 hover:underline" target="_blank">
                       Privacy Policy
                     </Link>
                   </label>
@@ -378,14 +378,14 @@ export default function SignupPage() {
                 <button
                   type="submit"
                   disabled={loading || !agreedToTerms || !pwValid || (!!siteKey && !turnstileToken)}
-                  className="w-full text-white py-3 rounded-lg font-semibold disabled:opacity-50 disabled:cursor-not-allowed transition duration-200 bg-sky-600 hover:bg-sky-700"
+                  className="w-full text-white py-3 rounded-lg font-semibold disabled:opacity-50 disabled:cursor-not-allowed transition duration-200 bg-sky-700 hover:bg-sky-800"
                 >
                   {loading ? 'Creating account…' : 'Sign up'}
                 </button>
 
                 <p className="text-center text-sm text-gray-600">
                   Already have an account?{' '}
-                  <Link href="/login" className="font-medium text-sky-600 hover:underline">
+                  <Link href="/login" className="font-medium text-sky-700 hover:underline">
                     Login
                   </Link>
                 </p>
@@ -417,7 +417,7 @@ export default function SignupPage() {
                         placeholder="you@example.com"
                         autoComplete="email"
                       />
-                      <p className="text-xs mt-1.5 text-gray-400">
+                      <p className="text-xs mt-1.5 text-gray-500">
                         We&apos;ll send a 6-digit code to this address. No password needed.
                       </p>
                     </div>
@@ -432,11 +432,11 @@ export default function SignupPage() {
                       />
                       <label htmlFor="agree-terms-otp" className="text-sm cursor-pointer text-gray-600">
                         I agree to the{' '}
-                        <Link href="/terms" className="font-medium text-sky-600 hover:underline" target="_blank">
+                        <Link href="/terms" className="font-medium text-sky-700 hover:underline" target="_blank">
                           Terms of Use
                         </Link>
                         {' '}and{' '}
-                        <Link href="/privacy" className="font-medium text-sky-600 hover:underline" target="_blank">
+                        <Link href="/privacy" className="font-medium text-sky-700 hover:underline" target="_blank">
                           Privacy Policy
                         </Link>
                       </label>
@@ -447,14 +447,14 @@ export default function SignupPage() {
                     <button
                       type="submit"
                       disabled={otpLoading || !agreedToTerms || (!!siteKey && !turnstileToken)}
-                      className="w-full text-white py-3 rounded-lg font-semibold disabled:opacity-50 disabled:cursor-not-allowed transition duration-200 bg-sky-600 hover:bg-sky-700"
+                      className="w-full text-white py-3 rounded-lg font-semibold disabled:opacity-50 disabled:cursor-not-allowed transition duration-200 bg-sky-700 hover:bg-sky-800"
                     >
                       {otpLoading ? 'Sending…' : 'Send Code'}
                     </button>
 
                     <p className="text-center text-sm text-gray-600">
                       Already have an account?{' '}
-                      <Link href="/login" className="font-medium text-sky-600 hover:underline">
+                      <Link href="/login" className="font-medium text-sky-700 hover:underline">
                         Login
                       </Link>
                     </p>
@@ -486,7 +486,7 @@ export default function SignupPage() {
                     <button
                       type="submit"
                       disabled={otpLoading || otpCode.length !== 6}
-                      className="w-full text-white py-3 rounded-lg font-semibold disabled:opacity-50 disabled:cursor-not-allowed transition duration-200 bg-sky-600 hover:bg-sky-700"
+                      className="w-full text-white py-3 rounded-lg font-semibold disabled:opacity-50 disabled:cursor-not-allowed transition duration-200 bg-sky-700 hover:bg-sky-800"
                     >
                       {otpLoading ? 'Verifying…' : 'Verify & Create Account'}
                     </button>
@@ -505,9 +505,9 @@ export default function SignupPage() {
           </div>
         </main>
 
-        <p className="text-center text-xs text-gray-400 pb-4">
+        <p className="text-center text-xs text-gray-500 pb-4">
           Your CentenarianOS account also works on{' '}
-          <a href="https://work.witus.online" target="_blank" rel="noopener noreferrer" className="text-sky-500 hover:underline">
+          <a href="https://work.witus.online" target="_blank" rel="noopener noreferrer" className="text-sky-700 underline hover:text-sky-800">
             Work.WitUS.Online
           </a>{' '}
           &mdash; powered by WitUS.online

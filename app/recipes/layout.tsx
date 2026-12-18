@@ -40,7 +40,7 @@ export default function RecipesLayout({ children }: { children: React.ReactNode 
             </Link>
             <Link
               href="/dashboard/recipes/new"
-              className="ml-auto min-h-11 flex items-center px-3 bg-orange-600 text-white rounded-lg font-medium hover:bg-orange-700 transition text-xs"
+              className="ml-auto min-h-11 flex items-center px-3 bg-orange-700 text-white rounded-lg font-medium hover:bg-orange-800 transition text-xs"
             >
               Create
             </Link>

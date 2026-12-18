@@ -41,7 +41,7 @@ export default function BlogLayout({ children }: { children: React.ReactNode }) 
             </Link>
             <Link
               href="/dashboard/blog"
-              className="ml-auto px-3 py-1 bg-sky-600 text-white rounded-lg font-medium hover:bg-sky-700 transition text-xs"
+              className="ml-auto px-3 py-1 bg-sky-700 text-white rounded-lg font-medium hover:bg-sky-800 transition text-xs"
             >
               Write
             </Link>

@@ -118,7 +118,8 @@ export default function CommodityMapPage() {
             style={{
               fontSize: "13px",
               fontWeight: 500,
-              color: "#BA7517",
+              // Season 1 amber (#BA7517) is 3.7:1 on white; this darker step of the same hue is 5.4:1 (WCAG AA).
+              color: "#965E13",
               marginBottom: "6px",
               letterSpacing: "0.04em",
               textTransform: "uppercase",

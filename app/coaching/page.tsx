@@ -369,7 +369,7 @@ export default function CoachingPage() {
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1.5">
                   Your role / what you do
-                  <span className="text-gray-400 font-normal ml-1">(optional)</span>
+                  <span className="text-gray-500 font-normal ml-1">(optional)</span>
                 </label>
                 <input
                   type="text"
@@ -383,7 +383,7 @@ export default function CoachingPage() {
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-3">
                   What are your priority areas? *
-                  <span className="text-gray-400 font-normal ml-1">(select all that apply)</span>
+                  <span className="text-gray-500 font-normal ml-1">(select all that apply)</span>
                 </label>
                 <div className="grid sm:grid-cols-2 gap-2.5">
                   {PRIORITIES.map(({ id, label, description }) => {
@@ -415,7 +415,7 @@ export default function CoachingPage() {
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1.5">
                   Tell me about your situation
-                  <span className="text-gray-400 font-normal ml-1">(optional)</span>
+                  <span className="text-gray-500 font-normal ml-1">(optional)</span>
                 </label>
                 <textarea
                   rows={4}
@@ -438,7 +438,7 @@ export default function CoachingPage() {
                 {submitting ? 'Submitting…' : 'Submit Application'}
               </button>
 
-              <p className="text-xs text-gray-400 text-center">
+              <p className="text-xs text-gray-500 text-center">
                 No spam. Your information is only used to respond to your application.
               </p>
             </form>

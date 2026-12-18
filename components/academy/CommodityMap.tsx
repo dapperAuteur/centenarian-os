@@ -117,7 +117,7 @@ function InfoPanel({ panel }: { panel: PanelState | null }) {
             flexShrink: 0,
           }}
         />
-        <span style={{ fontSize: "13px", color: "#9ca3af" }}>
+        <span style={{ fontSize: "13px", color: "#6b7280" }}>
           Click any pin to see episode details.
         </span>
       </div>
@@ -202,7 +202,7 @@ function InfoPanel({ panel }: { panel: PanelState | null }) {
 
 const SEASON_FILTERS: { value: FilterState; label: string; color: string }[] =
   [
-    { value: "all", label: "All 21 episodes", color: "#6b7280" },
+    { value: "all", label: "All 21 episodes", color: "#4b5563" },
     { value: 1, label: "Season 1: Daily Rituals", color: "#BA7517" },
     { value: 2, label: "Season 2: The Oldest Toast", color: "#185FA5" },
     { value: 3, label: "Season 3: The Forbidden Leaf", color: "#993C1D" },
@@ -393,7 +393,7 @@ const CommodityMap: FC<CommodityMapProps> = ({ seasonFilter }) => {
       <p
         style={{
           fontSize: "11px",
-          color: "#9ca3af",
+          color: "#6b7280",
           marginBottom: "6px",
         }}
       >
@@ -414,7 +414,7 @@ const CommodityMap: FC<CommodityMapProps> = ({ seasonFilter }) => {
             style={{
               padding: "48px",
               textAlign: "center",
-              color: "#ef4444",
+              color: "#dc2626",
               fontSize: "14px",
             }}
           >
@@ -425,7 +425,7 @@ const CommodityMap: FC<CommodityMapProps> = ({ seasonFilter }) => {
             style={{
               padding: "48px",
               textAlign: "center",
-              color: "#9ca3af",
+              color: "#6b7280",
               fontSize: "14px",
             }}
           >
