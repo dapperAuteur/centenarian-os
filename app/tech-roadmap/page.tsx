@@ -398,7 +398,7 @@ export default function RoadmapPage() {
         <p className="text-xl text-gray-600 mb-2">
           Our journey from MVP to a comprehensive personal longevity operating system.
         </p>
-        <p className="text-sm text-gray-400 mb-8">Updated March 2026</p>
+        <p className="text-sm text-gray-500 mb-8">Updated March 2026</p>
 
         {/* Overall progress bar */}
         <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-8">
@@ -409,7 +409,7 @@ export default function RoadmapPage() {
             </div>
             <div className="flex gap-6 text-sm text-right">
               <div>
-                <p className="font-bold text-lime-600 text-lg">{completed}</p>
+                <p className="font-bold text-lime-700 text-lg">{completed}</p>
                 <p className="text-gray-500">Phases complete</p>
               </div>
               <div>
@@ -417,7 +417,7 @@ export default function RoadmapPage() {
                 <p className="text-gray-500">In progress</p>
               </div>
               <div>
-                <p className="font-bold text-gray-400 text-lg">{planned}</p>
+                <p className="font-bold text-gray-500 text-lg">{planned}</p>
                 <p className="text-gray-500">Planned</p>
               </div>
             </div>
@@ -428,7 +428,7 @@ export default function RoadmapPage() {
               style={{ width: `${pct}%` }}
             />
           </div>
-          <p className="text-xs text-gray-400 mt-2">{doneItems} of {totalItems} features shipped</p>
+          <p className="text-xs text-gray-500 mt-2">{doneItems} of {totalItems} features shipped</p>
         </div>
 
         {/* CTA buttons */}
@@ -491,7 +491,7 @@ export default function RoadmapPage() {
                   {/* Phase mini progress */}
                   {phase.status !== 'planned' && (
                     <div className="mb-4">
-                      <div className="flex justify-between text-xs text-gray-400 mb-1">
+                      <div className="flex justify-between text-xs text-gray-500 mb-1">
                         <span>{phaseDone}/{phaseTotal} features</span>
                         <span>{Math.round((phaseDone / phaseTotal) * 100)}%</span>
                       </div>

@@ -290,7 +290,7 @@ export default function PricingPage() {
             <p className="text-lg font-bold">Work with a coach, not just a platform.</p>
             <p className="text-sm text-fuchsia-200 mt-0.5">Personalized 1-on-1 longevity coaching for those who want expert support alongside the tools.</p>
           </div>
-          <span className="shrink-0 px-5 py-2.5 bg-fuchsia-500 hover:bg-fuchsia-400 text-white text-sm font-semibold rounded-xl transition whitespace-nowrap">
+          <span className="shrink-0 px-5 py-2.5 bg-fuchsia-600 hover:bg-fuchsia-700 text-white text-sm font-semibold rounded-xl transition whitespace-nowrap">
             See Coaching Options
           </span>
         </Link>
@@ -344,7 +344,7 @@ export default function PricingPage() {
             {isExistingStarter ? (
               <button
                 onClick={() => setPickerMode('swap')}
-                className="w-full min-h-11 px-4 py-3 bg-sky-600 text-white rounded-lg hover:bg-sky-700 transition-colors font-semibold text-sm flex items-center justify-center gap-2"
+                className="w-full min-h-11 px-4 py-3 bg-sky-700 text-white rounded-lg hover:bg-sky-800 transition-colors font-semibold text-sm flex items-center justify-center gap-2"
               >
                 <Sparkles className="w-4 h-4" aria-hidden="true" />
                 Change your 3 modules
@@ -353,7 +353,7 @@ export default function PricingPage() {
               <button
                 onClick={() => setPickerMode('new')}
                 disabled={loadingPlan !== null}
-                className="w-full min-h-11 px-4 py-3 bg-sky-600 text-white rounded-lg hover:bg-sky-700 transition-colors font-semibold text-sm disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                className="w-full min-h-11 px-4 py-3 bg-sky-700 text-white rounded-lg hover:bg-sky-800 transition-colors font-semibold text-sm disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2"
               >
                 <Sparkles className="w-4 h-4" aria-hidden="true" />
                 Pick my 3 modules
@@ -673,7 +673,7 @@ export default function PricingPage() {
         <div className="mt-8 bg-gray-50 rounded-xl p-6 text-center">
           <p className="text-sm text-gray-600">
             Have more questions?{' '}
-            <a href="mailto:support@centenarianos.com" className="text-fuchsia-600 hover:underline font-medium">
+            <a href="mailto:support@centenarianos.com" className="text-fuchsia-700 hover:underline font-medium">
               Contact support
             </a>
           </p>

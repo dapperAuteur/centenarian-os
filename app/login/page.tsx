@@ -281,7 +281,7 @@ function LoginContent() {
               onClick={() => switchTab('password')}
               className={`flex-1 py-2 text-sm font-medium transition ${
                 tab === 'password'
-                  ? 'bg-sky-600 hover:bg-sky-700 text-white'
+                  ? 'bg-sky-700 hover:bg-sky-800 text-white'
                   : 'text-gray-600 hover:bg-gray-50'
               }`}
             >
@@ -293,7 +293,7 @@ function LoginContent() {
                 onClick={() => switchTab('otp')}
                 className={`flex-1 py-2 text-sm font-medium transition ${
                   tab === 'otp'
-                    ? 'bg-sky-600 hover:bg-sky-700 text-white'
+                    ? 'bg-sky-700 hover:bg-sky-800 text-white'
                     : 'text-gray-600 hover:bg-gray-50'
                 }`}
               >
@@ -342,7 +342,7 @@ function LoginContent() {
               </div>
 
               <div className="text-right">
-                <Link href="/forgot-password" className="text-sm font-medium text-sky-600 hover:underline">
+                <Link href="/forgot-password" className="text-sm font-medium text-sky-700 hover:underline">
                   Forgot password?
                 </Link>
               </div>
@@ -350,14 +350,14 @@ function LoginContent() {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full text-white py-3 rounded-lg font-semibold disabled:opacity-50 disabled:cursor-not-allowed transition duration-200 bg-sky-600 hover:bg-sky-700"
+                className="w-full text-white py-3 rounded-lg font-semibold disabled:opacity-50 disabled:cursor-not-allowed transition duration-200 bg-sky-700 hover:bg-sky-800"
               >
                 {loading ? 'Logging in...' : 'Login'}
               </button>
 
               <p className="text-center text-sm text-gray-600">
                 Don&apos;t have an account?{' '}
-                <Link href="/signup" className="font-medium text-sky-600 hover:underline">
+                <Link href="/signup" className="font-medium text-sky-700 hover:underline">
                   Sign up
                 </Link>
               </p>
@@ -408,7 +408,7 @@ function LoginContent() {
                   <button
                     type="submit"
                     disabled={otpLoading}
-                    className="w-full text-white py-3 rounded-lg font-semibold disabled:opacity-50 disabled:cursor-not-allowed transition duration-200 bg-sky-600 hover:bg-sky-700"
+                    className="w-full text-white py-3 rounded-lg font-semibold disabled:opacity-50 disabled:cursor-not-allowed transition duration-200 bg-sky-700 hover:bg-sky-800"
                   >
                     {otpLoading ? 'Sending...' : 'Send sign-in link'}
                   </button>
@@ -446,7 +446,7 @@ function LoginContent() {
                   <button
                     type="submit"
                     disabled={otpLoading || otpCode.length !== 6}
-                    className="w-full text-white py-3 rounded-lg font-semibold disabled:opacity-50 disabled:cursor-not-allowed transition duration-200 bg-sky-600 hover:bg-sky-700"
+                    className="w-full text-white py-3 rounded-lg font-semibold disabled:opacity-50 disabled:cursor-not-allowed transition duration-200 bg-sky-700 hover:bg-sky-800"
                   >
                     {otpLoading ? 'Verifying...' : 'Verify & Login'}
                   </button>
@@ -467,7 +467,7 @@ function LoginContent() {
         </div>
       </main>
 
-      <p className="text-center text-xs text-gray-400 pb-4">Part of the <a href="https://witus.online" target="_blank" rel="noopener noreferrer" className="text-sky-500 hover:underline">WitUS platform</a></p>
+      <p className="text-center text-xs text-gray-500 pb-4">Part of the <a href="https://witus.online" target="_blank" rel="noopener noreferrer" className="text-sky-700 underline hover:text-sky-800">WitUS platform</a></p>
       <SiteFooter theme="light" />
     </div>
   );

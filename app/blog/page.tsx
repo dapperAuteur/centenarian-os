@@ -40,7 +40,7 @@ export default async function BlogIndexPage() {
         <h1 className="text-3xl font-bold text-gray-900">Blog</h1>
         <p className="mt-1 text-gray-500">
           Latest posts from the CentenarianOS community.{' '}
-          <Link href="/blog/authors" className="text-sky-600 hover:underline">
+          <Link href="/blog/authors" className="text-sky-700 underline hover:text-sky-800">
             Browse authors →
           </Link>
         </p>
@@ -48,11 +48,11 @@ export default async function BlogIndexPage() {
 
       {/* Post grid */}
       {!posts?.length ? (
-        <div className="text-center py-20 text-gray-400">
+        <div className="text-center py-20 text-gray-500">
           <p className="text-lg">No posts published yet.</p>
           <Link
             href="/dashboard/blog"
-            className="mt-4 inline-block text-sm text-sky-600 hover:underline"
+            className="mt-4 inline-block text-sm text-sky-700 hover:underline"
           >
             Be the first to write one →
           </Link>

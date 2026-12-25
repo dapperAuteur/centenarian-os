@@ -73,7 +73,7 @@ export default async function RecipesPage({ searchParams }: PageProps) {
           </h1>
           <p className="mt-1 text-gray-500">
             {count ?? 0} {(count ?? 0) === 1 ? 'recipe' : 'recipes'}.{' '}
-            <Link href="/recipes/cooks" className="text-orange-600 hover:underline">
+            <Link href="/recipes/cooks" className="text-orange-700 underline hover:text-orange-800">
               Browse cooks →
             </Link>
           </p>
@@ -92,10 +92,10 @@ export default async function RecipesPage({ searchParams }: PageProps) {
         <div className="py-20 text-center space-y-4">
           <ChefHat className="w-12 h-12 text-gray-300 mx-auto" />
           <h2 className="text-xl font-semibold text-gray-500">No recipes yet</h2>
-          <p className="text-gray-400">Be the first to share a recipe!</p>
+          <p className="text-gray-500">Be the first to share a recipe!</p>
           <Link
             href="/dashboard/recipes/new"
-            className="inline-flex items-center gap-2 px-4 py-2 bg-orange-600 text-white rounded-lg text-sm font-medium hover:bg-orange-700 transition"
+            className="inline-flex items-center gap-2 px-4 py-2 bg-orange-700 text-white rounded-lg text-sm font-medium hover:bg-orange-800 transition"
           >
             Create a recipe
           </Link>

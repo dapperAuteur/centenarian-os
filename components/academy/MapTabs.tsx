@@ -45,7 +45,7 @@ function MapLoader() {
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        color: "#9ca3af",
+        color: "#6b7280",
         fontSize: "14px",
         border: "0.5px solid #e5e7eb",
         borderRadius: "10px",
@@ -129,7 +129,7 @@ const MapTabs: FC<MapTabsProps> = ({ seasonFilter }) => {
               <div
                 style={{
                   fontSize: "11px",
-                  color: isActive ? "#6b7280" : "#9ca3af",
+                  color: isActive ? "#4b5563" : "#6b7280",
                   transition: "color 0.15s",
                 }}
               >

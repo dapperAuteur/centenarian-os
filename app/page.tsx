@@ -265,7 +265,7 @@ export default function LandingPage() {
             <p className="text-lg sm:text-xl font-bold">Want expert guidance, not just tools?</p>
             <p className="text-sm text-fuchsia-200 mt-0.5">Personalized longevity coaching for executives, founders, and creative professionals.</p>
           </div>
-          <span className="shrink-0 px-5 py-2.5 bg-fuchsia-500 hover:bg-fuchsia-400 text-white text-sm font-semibold rounded-xl transition whitespace-nowrap">
+          <span className="shrink-0 px-5 py-2.5 bg-fuchsia-600 hover:bg-fuchsia-700 text-white text-sm font-semibold rounded-xl transition whitespace-nowrap">
             Learn About Coaching
           </span>
         </Link>

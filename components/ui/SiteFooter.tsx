@@ -34,12 +34,17 @@ export default function SiteFooter({ theme = 'dark' }: SiteFooterProps) {
   const containerCls = isDark
     ? 'border-t border-gray-800 bg-gray-950 py-8 px-6'
     : 'border-t border-gray-200 bg-white py-8 px-6';
+  // Muted text stays at WCAG AA (4.5:1 or better): gray-400 on gray-950 is 7.7:1, gray-500 on white is 4.8:1.
   const linkCls = isDark
-    ? 'text-gray-500 hover:text-gray-300 transition'
-    : 'text-gray-400 hover:text-gray-700 transition';
-  const copyCls = isDark ? 'text-xs text-gray-600' : 'text-xs text-gray-400';
+    ? 'text-gray-400 hover:text-gray-300 transition'
+    : 'text-gray-500 hover:text-gray-700 transition';
+  const copyCls = isDark ? 'text-xs text-gray-400' : 'text-xs text-gray-500';
 
   const dividerCls = isDark ? 'border-gray-800' : 'border-gray-200';
+  // Underlined so the link stands out from the copyright line by more than color (WCAG 1.4.1).
+  const poweredCls = isDark
+    ? 'text-sky-500 underline hover:text-sky-400 transition'
+    : 'text-sky-700 underline hover:text-sky-800 transition';
 
   // Card tones: sky is CentOS's action colour, per the ecosystem footer recipe's instruction to
   // match the host app's palette rather than copying the reference implementation's.
@@ -102,7 +107,7 @@ export default function SiteFooter({ theme = 'dark' }: SiteFooterProps) {
       </section>
 
       <div className="max-w-5xl mx-auto mb-6">
-        <p className={`text-xs uppercase tracking-widest mb-2 ${isDark ? 'text-gray-500' : 'text-gray-400'}`}>
+        <p className={`text-xs uppercase tracking-widest mb-2 ${isDark ? 'text-gray-400' : 'text-gray-500'}`}>
           Part of the WitUS ecosystem
         </p>
         <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
@@ -131,7 +136,7 @@ export default function SiteFooter({ theme = 'dark' }: SiteFooterProps) {
             href="https://witus.online"
             target="_blank"
             rel="noopener noreferrer"
-            className={isDark ? 'text-sky-500 hover:text-sky-400 transition' : 'text-sky-600 hover:text-sky-500 transition'}
+            className={poweredCls}
           >
             WitUS.online
           </a>
