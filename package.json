@@ -54,7 +54,7 @@
     "marked": "^17.0.3",
     "next": "15.5.31",
     "next-cloudinary": "^6.17.5",
-    "papaparse": "^5.5.3",
+    "papaparse": "^5.7.1",
     "pdfjs-dist": "^6.4.299",
     "posthog-js": "^1.445.1",
     "react": "^19.2.4",
