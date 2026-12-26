@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@ericblade/quagga2": "^1.8.4",
-    "@excalidraw/excalidraw": "^0.18.0",
+    "@excalidraw/excalidraw": "^0.18.1",
     "@photo-sphere-viewer/core": "^5.14.1",
     "@photo-sphere-viewer/equirectangular-video-adapter": "^5.14.1",
     "@photo-sphere-viewer/gyroscope-plugin": "^5.14.1",
