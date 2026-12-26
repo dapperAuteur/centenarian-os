@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@ericblade/quagga2": "^1.8.4",
-    "@excalidraw/excalidraw": "^0.18.0",
+    "@excalidraw/excalidraw": "^0.18.1",
     "@photo-sphere-viewer/core": "^5.14.1",
     "@photo-sphere-viewer/equirectangular-video-adapter": "^5.14.1",
     "@photo-sphere-viewer/gyroscope-plugin": "^5.14.1",
@@ -63,12 +63,12 @@
     "react-webcam": "^7.2.0",
     "read-excel-file": "^9.3.20",
     "recharts": "^3.3.0",
-    "resend": "^6.9.2",
+    "resend": "^6.51.2",
     "slugify": "^1.6.6",
     "stripe": "^20.3.1",
     "tailwind-merge": "^3.3.1",
     "topojson-client": "^3.1.0",
-    "uuid": "^13.0.0",
+    "uuid": "^14.0.3",
     "zod": "^4.1.12"
   },
   "devDependencies": {
