@@ -13,7 +13,7 @@
     "test:a11y:baseline": "SKIP_ENFORCEMENT=1 playwright test --config=playwright.a11y.config.ts"
   },
   "dependencies": {
-    "@ericblade/quagga2": "^1.8.4",
+    "@ericblade/quagga2": "^1.14.1",
     "@excalidraw/excalidraw": "^0.18.0",
     "@photo-sphere-viewer/core": "^5.14.1",
     "@photo-sphere-viewer/equirectangular-video-adapter": "^5.14.1",
